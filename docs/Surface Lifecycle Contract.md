@@ -133,6 +133,64 @@ A reloaded chunk begins from immutable generated terrain, then receives
 the explicit journal overlay. Avoid treating the current mutable
 viewport as the immutable baseline.
 
+## Recovery requirements before game-loop integration
+
+The review at `a5742eb` reproduced the three failures below. Cover each
+with a regression before connecting the surface lifecycle to the game loop.
+
+### Failed hydration leaves an actor in both stores
+
+`EntityRegistryActorStore.spawn_actor` creates the active entity before
+restoring some components and skill rows. A snapshot with an invalid skill
+key passed journal loading but failed during restoration. The active
+entity remained in the registry and its snapshot stayed in the journal.
+Retrying with a corrected snapshot then failed on the duplicate entity ID.
+
+Hydration must leave a failed actor recoverable from its journal. Any
+partially created entity, occupancy entry and skill row must be rolled
+back. A regression should induce a restore failure with the real registry,
+verify that the snapshot survives and no active state remains, then
+correct the snapshot and verify that retry restores exactly one actor
+with the same ID and consumes the snapshot.
+
+### An unreadable journal can trigger first-visit population
+
+When an initialized chunk's primary journal was unreadable and no valid
+backup was available, `SaveDiffJournal.load_or_create` returned a fresh
+journal. This loses the initialization marker and death history in the
+returned state, so the caller can treat the chunk as unvisited.
+
+Distinguish a genuinely missing journal from one with no recoverable
+copy. Preserve primary-to-backup recovery. If all existing copies are
+unreadable, report the chunk and recovery failure, preserve the existing
+files, and block first-visit population and writes for that chunk. Cover
+all three outcomes in regressions, including a formerly initialized chunk
+with a death tombstone.
+
+### Hydration and dehydration must validate journal ownership
+
+Dehydration accepted a journal for a neighboring chunk, wrote the
+snapshot there, and removed the actor from the registry. Hydrating the
+neighboring chunk then skipped the actor because its position was
+outside that chunk.
+
+Both operations must validate that the journal belongs to the requested
+`(cx, cy, cz)` before changing the registry or journal. A regression
+should verify explicit rejection, an unchanged journal and an active
+actor in the original chunk after a rejected dehydration. Check the
+hydration rejection with a saved snapshot as well.
+
+### Power-loss durability remains unverified
+
+`SaveDiffJournal.write_atomic` fsyncs the temporary file and uses
+`os.replace`, with no parent-directory fsync after replacement. Whether
+the latest acknowledged write survives power loss depends on the target
+filesystem and remains unverified. Define the durability guarantee,
+synchronize the directory entry where required, and exercise an
+interrupted save on the supported filesystem before claiming power-loss
+recovery. Verify that recovery preserves actor history and does not
+treat the chunk as unvisited.
+
 ## Regression and quality gates
 
 The PR's surface suite includes real-registry high-bit occupancy,
