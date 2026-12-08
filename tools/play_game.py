@@ -377,6 +377,9 @@ def print_viewport(gs: GameState, radius_x: int = 12, radius_y: int = 8) -> None
     y1: int = min(gm.height, py + radius_y + 1)
     x0: int = max(0, px - radius_x)
     x1: int = min(gm.width, px + radius_x + 1)
+    from game.systems.survey import is_in_first_cave_context
+
+    in_cave = is_in_first_cave_context(gs)
     route_points = _first_playable_route_points(gs)
     route_point_set = set(route_points)
     route_target = route_points[-1] if route_points else None
@@ -387,6 +390,9 @@ def print_viewport(gs: GameState, radius_x: int = 12, radius_y: int = 8) -> None
         for x in range(x0, x1):
             if x == px and y == py:
                 line.append("@")
+                continue
+            if in_cave and not (gm.visible[y, x] or gm.explored[y, x]):
+                line.append(" ")
                 continue
             if (x, y) in route_point_set:
                 if route_target is not None and (x, y) == route_target:
@@ -519,6 +525,10 @@ def run_cli_mode(
         lighting_falloff=1.0,
     )
 
+    from game.expedition.survey_commands import HELP, VERBS, survey_command
+
+    if first_playable:
+        print(f"Survey kit: {HELP}")
     print("CLI walker started. Use WASD to move, q to quit.")
     print_viewport(gs)
     while True:
@@ -538,7 +548,15 @@ def run_cli_mode(
             "a": (-1, 0),
             "d": (1, 0),
         }
-        if cmd in {"survey", "v"}:
+        if cmd.split()[0] in VERBS:
+            first_message = len(gs.message_log)
+            survey_command(gs, cmd, ml.handle_action)
+            if cmd == "journal":
+                for message, _ in gs.message_log[first_message:]:
+                    print(message)
+            else:
+                print_viewport(gs)
+        elif cmd in {"survey", "v"}:
             action: dict[str, str] = {"type": "survey"}
             try:
                 ml.handle_action(action)

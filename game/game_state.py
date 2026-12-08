@@ -4,7 +4,7 @@ from __future__ import annotations
 import contextlib
 import heapq
 from collections.abc import Callable
-from typing import Any, Final, Literal
+from typing import TYPE_CHECKING, Any, Final, Literal
 
 import numpy as np
 import structlog
@@ -48,6 +48,9 @@ from pathfinding.perception_systems import (
 from simulation.zone_manager import ZoneManager
 from utils.game_rng import GameRNG  # Assuming this path is correct
 
+if TYPE_CHECKING:
+    from game.expedition.state import ExpeditionState
+
 SOUND_AVAILABLE = True
 
 
@@ -87,6 +90,8 @@ class GameState:
     - ``perception_cave_when``
     - ``perception_global_scent_when``
     """
+
+    expedition: ExpeditionState
 
     def __init__(
         self,

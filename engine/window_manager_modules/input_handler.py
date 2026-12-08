@@ -255,7 +255,24 @@ class InputHandler:
                         key_handled = True
                     elif action_name == "ui":
                         # Handle UI-specific actions triggered from player turn
-                        if ui_action_name == "inventory":
+                        if ui_action_name == "survey_kit":
+                            from PySide6.QtWidgets import QInputDialog
+
+                            from game.expedition.survey_commands import (
+                                HELP,
+                                survey_command,
+                            )
+
+                            command, ok = QInputDialog.getText(
+                                self.window_manager_ref, "Survey kit", HELP
+                            )
+                            if ok:
+                                survey_command(
+                                    game_state, command, main_loop_ref.handle_action
+                                )
+                                self.window_manager_ref.update_frame()
+                            key_handled = True
+                        elif ui_action_name == "inventory":
                             self.window_manager_ref.ui_open_inventory_view()
                             key_handled = True
                         elif ui_action_name == "skill_screen":

@@ -2,7 +2,7 @@ import structlog
 
 from game.entities.components import Position
 from game.game_state import GameState
-from game.world.game_map import GameMap
+from game.world.game_map import TILE_ID_FLOOR, GameMap
 
 log = structlog.get_logger()
 
@@ -59,9 +59,14 @@ def enter_cave_at(gs: GameState, x: int, y: int) -> bool:
     gs.overland_map_backup = gs.game_map
     gs.overland_player_pos_backup = gs.player_position
 
-    # Create minimal interior
     new_map = GameMap(20, 20)
-    new_map.create_test_room()
+    # From the entrance, the west gallery widens and the east crawl stays narrow.
+    passages = ((2, 7, 7, 14), (6, 10, 18, 11), (10, 10, 11, 15), (9, 14, 12, 17))
+    for x0, y0, x1, y1 in passages:
+        new_map.tiles[y0:y1, x0:x1] = TILE_ID_FLOOR
+        new_map.set_ceiling_region(x0, y0, x1, y1, 6)
+    new_map.update_tile_transparency()
+    gs.add_message("Passages lead west, east and south. Your kit holds a survey bell.")
 
     spawn_x, spawn_y = 10, 10
     new_map.vertical_transitions.append(
@@ -136,6 +141,10 @@ def exit_cave(gs: GameState) -> bool:
     gs._ensure_perception_arrays()
 
     gs.entity_registry.set_position(gs.player_id, old_pos)
+
+    if hasattr(gs, "expedition"):
+        gs.expedition.kit.pending = None
+        gs.expedition.kit.heard = None
 
     # Clear backups
     gs.overland_map_backup = None

@@ -7,6 +7,7 @@ toggle_height_vis = { key = "V", mods = ["Ctrl"], desc = "Toggle Height Visualiz
 show_help         = { key = "F1", mods = [], desc = "Show This Help", action_type="ui" }
 quit_game_alt     = { key = "Escape", mods = [], desc = "Quit Game (Esc)", action_type="ui" }
 pickup            = { key = "G", mods = [], desc = "Get / Pickup Item", action_type="action" }
+survey_kit        = { key = "F2", mods = [], desc = "Bell and recorded survey procedures", action_type="ui" }
 survey            = { key = "V", mods = [], desc = "Survey Area", action_type="action" }
 repair            = { key = "R", mods = [], desc = "Repair Blockage", action_type="action" }
 enter             = { key = "X", mods = [], desc = "Enter / Exit Transition", action_type="action" }
