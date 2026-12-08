@@ -46,3 +46,30 @@ python tools/play_game.py --arrow generated_dungeon.arrow --mode cli
 ```
 
 For per-stage JSON and debug output, run `(cd Dungeon && ./run.sh)`. This component script removes old matching debug images, logs and generated outputs before writing the next run. [ADR 0006](../docs/ADR/0006-debug-viewer-pipeline-boundaries.md) describes how debug viewers reuse the shared pipeline.
+
+## Generate and explore a repeatable cave
+
+From the repository root in the [project environment](../docs/Runbook.md#environment-setup):
+
+```bash
+python orchestrator.py --seed 42 --max-nodes 80 --output-file cave-42.arrow
+python tools/play_game.py --arrow cave-42.arrow --mode cli
+```
+
+Use W, A, S, or D followed by Enter to move. Type Q to quit. Use `--mode gui` for graphical playback. Reuse the seed, generation settings, generator revision, and overland metadata to reproduce a cave. The orchestrator can pick up a local `overland_metadata.json` and use its transition data to theme the output.
+
+### Size and routes
+
+`--max-nodes` caps the number of points in the branching cave graph. A branch can stop growing before the cap. Node count, chamber count, floor area, and map dimensions measure different things. A one-node run with seed 5 produced an entrance pocket whose exported tiles fit in a **5 × 5 bounding box**. A 400-node cap across four measured seeds produced **60,596–88,719 walkable tiles**. Individual pillar halls can extend 48–84 metres along their long axis.
+
+When two branches converge, the generator records their link and the shaper carves a shortcut. Each chamber gets one footprint with a passage to each outgoing branch. A repair can excavate rock around a cliff or closed door. An unbroken protected barrier can still divide the cave. In new exports, `floor_elevation` governs the player's step and `height` describes overhead clearance. The first expedition cave currently uses a test room. Use Arrow playback to explore generated caves.
+
+### Benchmarking
+
+```bash
+python -m bench.bench_cave_generation --nodes 80 --seeds 1 1 42 123 20260604
+```
+
+The repeated first seed gives a warm run. The benchmark reports growth, processing, shaping, total time, floor tiles, cardinally connected floor regions, and walking regions after the loader applies the player's step-height limit. A final value of one means all exported floor tiles are mutually reachable by cardinal steps. Timing includes debug PNG writes and ends before loading the game map.
+
+On Python 3.12.16, the four warmed 80-node runs in [PR #264](https://github.com/Earnest-Williams/simple_rl/pull/264) had median generation times of **5.27 s before** and **0.86 s after**. The shaper now widens each corridor within its local bounding box, computes nearest-floor anchors once for the backbone repair pass, and batches ceiling-height sampling. The benchmark measured these changes together. See [ADR 0005](../docs/ADR/0005-cave-connectivity-repair.md) for the terrain and traversal rules.
