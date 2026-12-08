@@ -673,6 +673,11 @@ def process_player_action(
                     player_id, item_to_detach_id, gs
                 )
 
+        case "ring" | "listen" | "note":
+            from game.expedition.bell import survey_step
+
+            player_acted = survey_step(gs, action_type, action.get("direction", ""))
+
         case "survey":
             surveyed = False
             if hasattr(gs, "expedition") and gs.expedition:

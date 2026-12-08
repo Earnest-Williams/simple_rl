@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from game.expedition.bell import SurveyKit
+
 
 @dataclass(slots=True)
 class ExpeditionState:
@@ -14,3 +16,4 @@ class ExpeditionState:
     loop_completed: bool = False
     active_objective_id: str | None = None
     discovery_ids: set[str] = field(default_factory=set)
+    kit: SurveyKit = field(default_factory=SurveyKit)
