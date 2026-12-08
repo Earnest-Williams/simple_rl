@@ -17,6 +17,8 @@ from numba import njit
 from scipy.ndimage import distance_transform_edt  # type: ignore[import-untyped]
 from scipy.ndimage import label as ndi_label  # type: ignore[import-untyped]
 from scipy.signal import convolve2d  # type: ignore[import-untyped]
+from scipy.sparse import coo_matrix
+from scipy.sparse.csgraph import dijkstra
 
 from common.constants import Material
 
@@ -33,6 +35,7 @@ try:
     from skimage.draw import ellipse_perimeter as sk_ellipse_perimeter
     from skimage.draw import line as sk_line
     from skimage.draw import polygon as sk_polygon
+    from skimage.graph import MCP
 
     HAS_ELLIPSE_PERIMETER = True
     from skimage.morphology import dilation as sk_morphology_dilation
@@ -63,6 +66,8 @@ CHUNK_PROPERTIES: dict[str, dict[str, tuple[float, float]]] = {
     "cliff": {"width_m": (1, 3), "height_m": (2, 5)},
     "shaft": {"width_m": (1, 2), "height_m": (2, 4)},
     "big_room": {"width_m": (15, 30), "height_m": (4, 8)},
+    "pocket": {"width_m": (5, 9), "height_m": (1.5, 3)},
+    "pillar_hall": {"width_m": (48, 84), "height_m": (9, 20)},
 }
 # --- NPY DEBUG DUMP DISABLED ---
 ENABLE_NPY_DEBUG_DUMP: bool = False
@@ -123,52 +128,31 @@ def _rasterize_thick_line(  # Unchanged logic
     chunk_type_mask: np.ndarray | None = None,
     type_id: int = 0,
 ) -> None:
-    """Draws a thick line using skimage line and dilation."""
-    if not HAS_SKIMAGE:
-        print("WARN: Thick line requires scikit-image.")
-        return
-    # Ensure integer inputs
-    r0, c0, r1, c1 = int(r0), int(c0), int(r1), int(c1)
-    line_mask = np.zeros_like(grid, dtype=bool)
-    try:
-        rr, cc = sk_line(r0, c0, r1, c1)
-    except Exception as e:
-        print(f" Error in sk_line: {e}")
-        return
+    """Dilate only the bounding box touched by the segment."""
+    rr, cc = sk_line(r0, c0, r1, c1)
+    rr, cc = _stroke_cells(grid.shape, rr, cc, max(0, thickness_cells // 2))
+    grid[rr, cc] = value
+    if chunk_type_mask is not None:
+        chunk_type_mask[rr, cc] = type_id
 
-    # Filter coordinates to be within bounds
-    valid = (rr >= 0) & (rr < grid.shape[0]) & (cc >= 0) & (cc < grid.shape[1])
-    rr, cc = rr[valid], cc[valid]
-    if len(rr) == 0:
-        return  # No valid points on the line
 
-    # Create line mask and dilate if thickness > 1
-    line_mask[rr, cc] = True
-    radius = max(0, thickness_cells // 2)
-    thick_mask = line_mask
-    if radius > 0:
-        try:
-            # Ensure dilation element fits within grid dimensions if small
-            # (though disk() usually handles this)
-            selem = sk_morphology_disk(radius)
-            thick_mask = sk_morphology_dilation(line_mask, footprint=selem)
-        except Exception as e:
-            print(f" Error during dilation: {e}")
-            # Fallback to just the thin line mask? Or return?
-            thick_mask = line_mask  # Fallback to thin line
-
-    # Apply value to the grid and type mask
-    try:
-        grid[thick_mask] = value
-        if chunk_type_mask is not None and chunk_type_mask.shape == grid.shape:
-            chunk_type_mask[thick_mask] = type_id
-    except IndexError:
-        # This might happen if dilation near edge creates out-of-bounds indices somehow
-        print(
-            f"Warn: Index error assigning thick line value near ({r0},{c0})-({r1},{c1})."
-        )
-    except Exception as e:
-        print(f" Error assigning value in rasterize_thick_line: {e}")
+def _stroke_cells(
+    shape: tuple[int, int], rows: np.ndarray, cols: np.ndarray, radius: int
+) -> tuple[np.ndarray, np.ndarray]:
+    valid = (rows >= 0) & (rows < shape[0]) & (cols >= 0) & (cols < shape[1])
+    rows, cols = rows[valid], cols[valid]
+    if not rows.size or radius <= 0:
+        return rows, cols
+    top = max(0, int(rows.min()) - radius)
+    left = max(0, int(cols.min()) - radius)
+    bottom = min(shape[0], int(rows.max()) + radius + 1)
+    right = min(shape[1], int(cols.max()) + radius + 1)
+    mask = np.zeros((bottom - top, right - left), dtype=bool)
+    mask[rows - top, cols - left] = True
+    rr, cc = np.where(
+        sk_morphology_dilation(mask, footprint=sk_morphology_disk(radius))
+    )
+    return rr + top, cc + left
 
 
 def _rasterize_polygon(  # Unchanged logic
@@ -462,9 +446,42 @@ def _rasterize_noise_blob_cavern(  # Added rng parameter
         print(f"Error assigning noise blob mask: {e}")
 
 
+def _rasterize_pillar_hall(
+    grid: np.ndarray,
+    row: int,
+    col: int,
+    properties: dict[str, tuple[float, float]],
+    orientation: float,
+    value: int,
+    types: np.ndarray,
+    type_id: int,
+    rng: GameRNG,
+) -> None:
+    """An elongated vault with freestanding rock pillars and routes on both sides."""
+    length = rng.get_float(*properties["width_m"]) / (2 * GRID_RESOLUTION)
+    width = length * rng.get_float(0.38, 0.58)
+    extent = math.ceil(length)
+    top, left = max(0, row - extent), max(0, col - extent)
+    bottom, right = min(grid.shape[0], row + extent + 1), min(
+        grid.shape[1], col + extent + 1
+    )
+    dy, dx = np.ogrid[top - row : bottom - row, left - col : right - col]
+    along = dx * math.cos(orientation) + dy * math.sin(orientation)
+    across = dy * math.cos(orientation) - dx * math.sin(orientation)
+    floor = (along / length) ** 2 + (across / width) ** 2 <= 1
+    for fraction in (-0.50, 0.0, 0.50):
+        offset = rng.get_float(-0.35, 0.35) * width
+        radius = max(2.5, width * 0.24)
+        floor &= (along - fraction * length) ** 2 + (across - offset) ** 2 > radius**2
+    grid[top:bottom, left:right][floor] = value
+    types[top:bottom, left:right][floor] = type_id
+
+
 # --- Map cavern subtype names to functions ---
 CAVERN_GENERATORS: dict[str, Callable] = {
     "ellipse": _rasterize_ellipse_cavern,
+    "pocket": _rasterize_ellipse_cavern,
+    "pillar_hall": _rasterize_pillar_hall,
     "rectangle": _rasterize_rect_cavern,
     "multi_circle": _rasterize_multicircle_cavern,
     "noisy_ellipse": _rasterize_noisy_ellipse_cavern,
@@ -493,6 +510,14 @@ def _calculate_grid_bounds(
 
     # Add padding around the min/max coordinates
     padding = 15
+    if any(n.get("feature") == "big_room:pillar_hall" for n in nodes):
+        padding = max(
+            padding,
+            math.ceil(
+                CHUNK_PROPERTIES["pillar_hall"]["width_m"][1] / (2 * GRID_RESOLUTION)
+            )
+            + 2,
+        )
     origin_offset_x = int(np.floor(min_x / GRID_RESOLUTION)) - padding
     origin_offset_y = int(np.floor(min_y / GRID_RESOLUTION)) - padding
     max_gx = int(np.ceil(max_x / GRID_RESOLUTION)) + padding
@@ -553,8 +578,13 @@ def _rasterize_segment(  # Added rng parameter
         chunk_base_type, chunk_subtype = _assign_chunk_type_and_subtype(
             parent_data, child_node_data
         )
-        properties = _get_chunk_properties(chunk_base_type)
-        chunk_type_id: int = chunk_type_map.get(chunk_base_type) or chunk_type_map.get(
+        profile = (
+            chunk_subtype
+            if chunk_subtype in {"pocket", "pillar_hall"}
+            else chunk_base_type
+        )
+        properties = _get_chunk_properties(profile)
+        chunk_type_id: int = chunk_type_map.get(profile) or chunk_type_map.get(
             "smooth", 1
         )
 
@@ -626,6 +656,8 @@ def _rasterize_segment(  # Added rng parameter
                     "ellipse",
                     "rectangle",
                     "noisy_ellipse",
+                    "pocket",
+                    "pillar_hall",
                 ]:
                     cavern_func(
                         grid,
@@ -787,32 +819,70 @@ def initialize_cave_grid(  # Added rng parameter
         return None, None, None, (0, 0)
 
     grid, depth_grid, type_grid, chunk_type_map = grid_data
-    print("Rasterizing segments...")
-    segments_processed = 0
-    # Iterate through child nodes to find parent->child links
-    for child_node_data in augmented_nodes:
-        parent_id = child_node_data.get("parent_id")
-        # Skip root or nodes without valid parent links
-        if parent_id is None or parent_id not in augmented_node_map:
-            continue
+    origin = (origin_offset_x, origin_offset_y)
+    exits: list[tuple[dict[str, Any], dict[str, Any]]] = []
+    first_child: dict[int, dict[str, Any]] = {}
 
-        segments_processed += 1
-        parent_data = augmented_node_map[parent_id]
-        # Call the main segment rasterization logic, passing rng
+    def paint(source: dict[str, Any], destination: dict[str, Any]) -> None:
         _rasterize_segment(
-            segments_processed,
-            parent_data,
-            child_node_data,
+            destination["id"],
+            source,
+            destination,
             grid,
             depth_grid,
             type_grid,
             chunk_type_map,
-            origin_offset_x,
-            origin_offset_y,
-            rng,  # Pass rng
+            *origin,
+            rng,
         )
 
-    print(f"Finished rasterizing {segments_processed} segments.")
+    for node in augmented_nodes:
+        parent = augmented_node_map.get(node.get("parent_id"))
+        if parent is not None:
+            first_child.setdefault(parent["id"], node)
+            feature = parent.get("feature") or ""
+            if feature.startswith("big_room:") or feature == "shaft_opening":
+                exits.append((parent, node))
+            elif feature != "cliff_edge":
+                paint(parent, node)
+        target = augmented_node_map.get(node.get("linked_node_id"))
+        if target is not None:
+            exits.append((node, target))
+
+    # A feature belongs to a node, including branch tips. One footprint serves
+    # all its exits. Paint fixed barriers after rooms so a room cannot erase them.
+    for node in augmented_nodes:
+        if (node.get("feature") or "").startswith("big_room:"):
+            facing = (
+                first_child.get(node["id"])
+                or augmented_node_map.get(node.get("parent_id"))
+                or node
+            )
+            paint(node, facing)
+    for node in augmented_nodes:
+        if node.get("feature") in {"shaft_opening", "cliff_edge"}:
+            paint(node, node)
+    for source, destination in exits:
+        _join_tiles(
+            grid,
+            depth_grid,
+            type_grid,
+            _node_tile(source, origin, grid.shape),
+            _node_tile(destination, origin, grid.shape),
+            source.get("depth_m", 0.0),
+            destination.get("depth_m", 0.0),
+            2,
+            chunk_type_map["smooth"],
+        )
+
+    if len(augmented_nodes) == 1 and not np.any(grid):
+        node = augmented_nodes[0]
+        row, col = _node_tile(node, origin, grid.shape)
+        rr, cc = sk_draw_disk((row, col), radius=3, shape=grid.shape)
+        grid[rr, cc] = Material.CAVE_FLOOR
+        depth_grid[rr, cc] = node.get("depth_m", 0.0)
+        type_grid[rr, cc] = chunk_type_map["pocket"]
+
     return grid, depth_grid, type_grid, (origin_offset_x, origin_offset_y)
 
 
@@ -957,11 +1027,6 @@ def create_map_dataframe(  # Added rng parameter
     height, width = final_grid.shape
     ox, oy = origin_offset
 
-    # Build reverse map for getting chunk type names (used for height lookup)
-    chunk_type_names = list(CHUNK_PROPERTIES.keys())
-    reverse_type_map = {i + 1: name for i, name in enumerate(chunk_type_names)}
-    reverse_type_map[0] = "smooth"
-
     # Find indices of non-rock cells efficiently
     non_rock_y, non_rock_x = np.where(final_grid != Material.SOLID_ROCK)
     num_non_rock = len(non_rock_y)
@@ -989,34 +1054,18 @@ def create_map_dataframe(  # Added rng parameter
     walkable_mask = (col_mat_id != Material.SOLID_ROCK) & (
         col_mat_id != Material.CLIFF_EDGE
     )
-    col_walkable = walkable_mask.astype(bool)
+    col_walkable = walkable_mask & (col_mat_id != Material.DOOR_CLOSED)
 
-    # Calculate heights (vectorized where possible)
-    col_height = np.zeros(num_non_rock, dtype=np.float32)
-    unknown_type_count = 0
-
-    # Batch generate random heights within the default range first
-    min_h_def, max_h_def = DEFAULT_HEIGHT_M
-    generated_heights = rng.get_floats(min_h_def, max_h_def, count=num_non_rock)
-
-    # Apply specific heights based on type_id, using pre-generated random values
-    for i in range(num_non_rock):
-        type_name = reverse_type_map.get(type_ids[i])
-        if type_name:
-            properties = _get_chunk_properties(type_name)
-            min_h, max_h = properties.get("height_m", DEFAULT_HEIGHT_M)
-            # Scale the pre-generated [0,1) value (approx) from default range
-            # This is an approximation; true batching per type is complex
-            # Re-generate if needed for accuracy per type
-            # Let's regenerate for now, batching was complex:
-            col_height[i] = round(rng.get_float(min_h, max_h), 2)
-        else:
-            # Use default pre-generated height if type unknown
-            col_height[i] = round(generated_heights[i], 2)
-            unknown_type_count += 1
-
-    if unknown_type_count > 0:
-        print(f"Warning: Assigned default height range to {unknown_type_count} cells.")
+    ranges = np.array(
+        [
+            CHUNK_PROPERTIES["smooth"]["height_m"],
+            *(props["height_m"] for props in CHUNK_PROPERTIES.values()),
+            DEFAULT_HEIGHT_M,
+        ]
+    )
+    low, high = ranges[np.minimum(type_ids.astype(np.intp), len(ranges) - 1)].T
+    samples = np.asarray(rng.get_floats(0.0, 1.0, num_non_rock))
+    col_height = np.round(low + (high - low) * samples, 2).astype(np.float32)
 
     # Calculate ceiling depth
     col_ceil_depth = (col_floor_depth - col_height).round(2)
@@ -1024,19 +1073,15 @@ def create_map_dataframe(  # Added rng parameter
     # --- Chamber ID Calculation ---
     col_chamber_id = np.zeros(num_non_rock, dtype=np.int32)  # Default to 0 or -1?
     if HAS_SCIPY:
-        print("Calculating Chamber IDs using SciPy (8-connectivity)...")
+        print("Calculating cardinally connected walkable regions...")
         # Create boolean grid based on walkable status from DataFrame column
         walkable_grid_for_label = np.zeros(final_grid.shape, dtype=bool)
         walkable_grid_for_label[non_rock_y, non_rock_x] = (
             col_walkable  # Use derived walkable status
         )
 
-        # Define 8-connectivity structure
-        structure = np.array([[1, 1, 1], [1, 1, 1], [1, 1, 1]], dtype=bool)
         try:
-            labeled_grid, num_chambers = ndi_label(
-                walkable_grid_for_label, structure=structure
-            )
+            labeled_grid, num_chambers = ndi_label(walkable_grid_for_label)
             print(f"Found {num_chambers} distinct chambers.")
             # Extract chamber IDs for the non-rock cells
             col_chamber_id = labeled_grid[non_rock_y, non_rock_x].astype(np.int32)
@@ -1054,6 +1099,9 @@ def create_map_dataframe(  # Added rng parameter
                 "x": col_x,  # Should be float for world coords
                 "y": col_y,  # Should be float for world coords
                 "floor_depth": col_floor_depth,
+                "floor_elevation": -np.floor(
+                    col_floor_depth.astype(np.float64) + 0.5
+                ).astype(np.int32),
                 "height": col_height,
                 "ceiling_depth": col_ceil_depth,
                 "material_id": col_mat_id,
@@ -1111,32 +1159,53 @@ def _nearest_valid_depth(depth_grid: np.ndarray, row: int, col: int) -> float:
     return float(finite_values[0])
 
 
-def _draw_repair_corridor_mask(
-    shape: tuple[int, int],
-    start_row: int,
-    start_col: int,
-    end_row: int,
-    end_col: int,
-    radius_cells: int,
-) -> np.ndarray:
-    """Draw a corridor mask between two grid points."""
-    mask = np.zeros(shape, dtype=bool)
+def _join_tiles(
+    grid: np.ndarray,
+    depths: np.ndarray,
+    types: np.ndarray,
+    start: tuple[int, int],
+    end: tuple[int, int],
+    start_depth: float,
+    end_depth: float,
+    radius: int,
+    type_id: int,
+) -> bool:
+    """Excavate a cardinally traversable stroke, preserving all existing terrain."""
+    rows, cols = sk_line(*start, *end)
+    diagonal = (np.diff(rows) != 0) & (np.diff(cols) != 0)
+    center_r = np.concatenate((rows, rows[:-1][diagonal]))
+    center_c = np.concatenate((cols, cols[1:][diagonal]))
+    terrain = grid[center_r, center_c]
+    if not np.all((terrain == Material.SOLID_ROCK) | _is_walkable_grid(terrain)):
+        costs = np.where(_is_walkable_grid(grid), 1.0, np.inf)
+        costs[grid == Material.SOLID_ROCK] = 2.0
+        router = MCP(costs, fully_connected=False)
+        distances, _ = router.find_costs([start], [end])
+        if not np.isfinite(distances[end]):
+            return False
+        center_r, center_c = np.asarray(router.traceback(end)).T
 
-    rr, cc = sk_line(start_row, start_col, end_row, end_col)
-    valid = (rr >= 0) & (rr < shape[0]) & (cc >= 0) & (cc < shape[1])
-    rr = rr[valid]
-    cc = cc[valid]
+    rows, cols = _stroke_cells(grid.shape, center_r, center_c, radius)
+    rock = grid[rows, cols] == Material.SOLID_ROCK
+    rows, cols = rows[rock], cols[rock]
+    dr, dc = end[0] - start[0], end[1] - start[1]
+    fraction = np.clip(
+        ((rows - start[0]) * dr + (cols - start[1]) * dc) / max(1, dr * dr + dc * dc),
+        0,
+        1,
+    )
+    grid[rows, cols] = Material.CAVE_FLOOR
+    depths[rows, cols] = start_depth + fraction * (end_depth - start_depth)
+    types[rows, cols] = type_id
+    return True
 
-    if rr.size == 0:
-        return mask
 
-    mask[rr, cc] = True
-
-    if radius_cells > 0:
-        footprint = sk_morphology_disk(radius_cells)
-        mask = sk_morphology_dilation(mask, footprint=footprint)
-
-    return mask
+def _node_tile(
+    node: dict[str, Any], origin: tuple[int, int], shape: tuple[int, int]
+) -> tuple[int, int]:
+    x = round(node["x"] / GRID_RESOLUTION - origin[0])
+    y = round(node["y"] / GRID_RESOLUTION - origin[1])
+    return max(0, min(shape[0] - 1, y)), max(0, min(shape[1] - 1, x))
 
 
 def repair_connectivity(
@@ -1144,263 +1213,127 @@ def repair_connectivity(
     depth_grid: np.ndarray,
     type_grid: np.ndarray,
     *,
-    augmented_nodes: list[dict] | None = None,
+    augmented_nodes: list[dict[str, Any]] | None = None,
     augmented_node_map: dict[int, Any] | None = None,
     origin_offset: tuple[int, int] | None = None,
     min_component_cells: int = 32,
     corridor_radius_cells: int = 1,
     repair_type_id: int = 1,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """
-    Connect disconnected walkable components back to the largest component.
+    """Prefer backbone repairs, then bridge surviving components within excavatable rock."""
+    grid, depths, types = final_grid.copy(), depth_grid.copy(), type_grid.copy()
+    walkable = _is_walkable_grid(grid)
+    labels, count = ndi_label(walkable)
+    if count <= 1:
+        return grid, depths, types
 
-    Small fragments below min_component_cells are deleted instead of connected.
-    This prevents thousands of tiny CA/rasterization crumbs from creating spaghetti.
-    """
-    if not HAS_SCIPY or not HAS_SKIMAGE:
-        print("Connectivity repair skipped: SciPy or scikit-image unavailable.")
-        return final_grid, depth_grid, type_grid
-
-    repaired_grid = final_grid.copy()
-    repaired_depth = depth_grid.copy()
-    repaired_type = type_grid.copy()
-
-    walkable = _is_walkable_grid(repaired_grid)
-    structure = np.array(
-        [
-            [1, 1, 1],
-            [1, 1, 1],
-            [1, 1, 1],
-        ],
-        dtype=bool,
-    )
-
-    labels, component_count = ndi_label(walkable, structure=structure)
-    if component_count <= 1:
-        print(f"Connectivity repair: already connected ({component_count} component).")
-        return repaired_grid, repaired_depth, repaired_type
-
-    sizes = np.bincount(labels.ravel())
-    sizes[0] = 0
-
-    largest_label = int(np.argmax(sizes))
-    largest_size = int(sizes[largest_label])
-
-    print(
-        "Connectivity repair: "
-        f"{component_count} components, largest={largest_label} size={largest_size}."
-    )
-
-    h, w = repaired_grid.shape
-    connected_edges = 0
-
-    if augmented_nodes and augmented_node_map and origin_offset:
-        ox, oy = origin_offset
-        edges = []
-        for child in augmented_nodes:
-            parent_id = child.get("parent_id")
-            if parent_id is not None and parent_id in augmented_node_map:
-                parent = augmented_node_map[parent_id]
-                edges.append((parent, child))
-
-        for parent, child in edges:
-            walkable = _is_walkable_grid(repaired_grid)
-            labels, component_count = ndi_label(walkable, structure=structure)
-            if component_count <= 1:
-                break
-
-            p_x = parent.get("x", 0.0)
-            p_y = parent.get("y", 0.0)
-            c_x = child.get("x", p_x)
-            c_y = child.get("y", p_y)
-
-            p_grid_x = int(round(p_x / GRID_RESOLUTION)) - ox
-            p_grid_y = int(round(p_y / GRID_RESOLUTION)) - oy
-            c_grid_x = int(round(c_x / GRID_RESOLUTION)) - ox
-            c_grid_y = int(round(c_y / GRID_RESOLUTION)) - oy
-
-            p_grid_x = max(0, min(w - 1, p_grid_x))
-            p_grid_y = max(0, min(h - 1, p_grid_y))
-            c_grid_x = max(0, min(w - 1, c_grid_x))
-            c_grid_y = max(0, min(h - 1, c_grid_y))
-
-            _, nearest_indices = distance_transform_edt(~walkable, return_indices=True)
-
-            p_nearest_y = nearest_indices[0, p_grid_y, p_grid_x]
-            p_nearest_x = nearest_indices[1, p_grid_y, p_grid_x]
-            c_nearest_y = nearest_indices[0, c_grid_y, c_grid_x]
-            c_nearest_x = nearest_indices[1, c_grid_y, c_grid_x]
-
-            p_label = labels[p_nearest_y, p_nearest_x]
-            c_label = labels[c_nearest_y, c_nearest_x]
-
-            if p_label == 0 or c_label == 0:
-                continue
-
-            if p_label != c_label:
-                corridor_mask = _draw_repair_corridor_mask(
-                    repaired_grid.shape,
-                    p_nearest_y,
-                    p_nearest_x,
-                    c_nearest_y,
-                    c_nearest_x,
-                    corridor_radius_cells,
-                )
-
-                protected_mask = (repaired_grid == Material.CLIFF_EDGE) | (
-                    repaired_grid == Material.DOOR_CLOSED
-                )
-                corridor_mask &= ~protected_mask
-
-                start_depth = _nearest_valid_depth(
-                    repaired_depth, p_nearest_y, p_nearest_x
-                )
-                end_depth = _nearest_valid_depth(
-                    repaired_depth, c_nearest_y, c_nearest_x
-                )
-
-                corridor_rows, corridor_cols = np.where(corridor_mask)
-                if corridor_rows.size > 0:
-                    denom = max(
-                        1.0,
-                        float(
-                            (p_nearest_y - c_nearest_y) * (p_nearest_y - c_nearest_y)
-                            + (p_nearest_x - c_nearest_x) * (p_nearest_x - c_nearest_x)
-                        ),
-                    )
-                    t = (
-                        (corridor_rows - p_nearest_y) * (c_nearest_y - p_nearest_y)
-                        + (corridor_cols - p_nearest_x) * (c_nearest_x - p_nearest_x)
-                    ) / denom
-                    t = np.clip(t, 0.0, 1.0)
-
-                    repaired_grid[corridor_mask] = Material.CAVE_FLOOR
-                    repaired_depth[corridor_rows, corridor_cols] = (
-                        start_depth + (end_depth - start_depth) * t
-                    ).astype(np.float32)
-                    repaired_type[corridor_mask] = repair_type_id
-
-                connected_edges += 1
-
-    # After graph-edge repairs: delete tiny crumbs and fallback
-    walkable = _is_walkable_grid(repaired_grid)
-    labels, component_count = ndi_label(walkable, structure=structure)
-
-    if component_count <= 1:
-        return repaired_grid, repaired_depth, repaired_type
-
-    sizes = np.bincount(labels.ravel())
-    sizes[0] = 0
-
-    largest_label = int(np.argmax(sizes))
-    main_mask = labels == largest_label
-
-    _, nearest_indices = distance_transform_edt(
-        ~main_mask,
-        return_indices=True,
-    )
-    nearest_main_rows = nearest_indices[0]
-    nearest_main_cols = nearest_indices[1]
-
-    component_labels = [
-        int(label) for label in range(1, component_count + 1) if label != largest_label
-    ]
-    component_labels.sort(key=lambda label: int(sizes[label]), reverse=True)
-
-    connected_count = 0
-    deleted_count = 0
-
-    for label in component_labels:
-        component_size = int(sizes[label])
-        component_mask = labels == label
-
-        if component_size < min_component_cells:
-            repaired_grid[component_mask] = Material.SOLID_ROCK
-            repaired_depth[component_mask] = np.nan
-            repaired_type[component_mask] = 0
-            deleted_count += 1
-            continue
-
-        comp_rows, comp_cols = np.where(component_mask)
-        if comp_rows.size == 0:
-            continue
-
-        target_rows = nearest_main_rows[comp_rows, comp_cols]
-        target_cols = nearest_main_cols[comp_rows, comp_cols]
-
-        dist_sq = (comp_rows - target_rows) * (comp_rows - target_rows) + (
-            comp_cols - target_cols
-        ) * (comp_cols - target_cols)
-        best_index = int(np.argmin(dist_sq))
-
-        start_row = int(comp_rows[best_index])
-        start_col = int(comp_cols[best_index])
-        end_row = int(target_rows[best_index])
-        end_col = int(target_cols[best_index])
-
-        corridor_mask = _draw_repair_corridor_mask(
-            repaired_grid.shape,
-            start_row,
-            start_col,
-            end_row,
-            end_col,
+    def join(start: tuple[int, int], end: tuple[int, int]) -> bool:
+        return _join_tiles(
+            grid,
+            depths,
+            types,
+            start,
+            end,
+            _nearest_valid_depth(depths, *start),
+            _nearest_valid_depth(depths, *end),
             corridor_radius_cells,
+            repair_type_id,
         )
 
-        # Do not overwrite special semantic blockers.
-        protected_mask = (repaired_grid == Material.CLIFF_EDGE) | (
-            repaired_grid == Material.DOOR_CLOSED
+    if augmented_nodes and augmented_node_map and origin_offset is not None:
+        nearest = distance_transform_edt(
+            ~walkable, return_distances=False, return_indices=True
         )
-        corridor_mask &= ~protected_mask
+        anchors: dict[int, tuple[int, int]] = {}
+        for node in augmented_nodes:
+            row, col = _node_tile(node, origin_offset, grid.shape)
+            anchors[node["id"]] = (int(nearest[0, row, col]), int(nearest[1, row, col]))
+        for child in augmented_nodes:
+            start = anchors.get(child.get("parent_id"))
+            end = anchors[child["id"]]
+            if start is not None and labels[start] != labels[end] and join(start, end):
+                labels, count = ndi_label(_is_walkable_grid(grid))
+                if count == 1:
+                    return grid, depths, types
 
-        start_depth = _nearest_valid_depth(repaired_depth, start_row, start_col)
-        end_depth = _nearest_valid_depth(repaired_depth, end_row, end_col)
-
-        corridor_rows, corridor_cols = np.where(corridor_mask)
-        if corridor_rows.size > 0:
-            denom = max(
-                1.0,
-                float(
-                    (start_row - end_row) * (start_row - end_row)
-                    + (start_col - end_col) * (start_col - end_col)
-                ),
-            )
-            t = (
-                (corridor_rows - start_row) * (end_row - start_row)
-                + (corridor_cols - start_col) * (end_col - start_col)
-            ) / denom
-            t = np.clip(t, 0.0, 1.0)
-
-            repaired_grid[corridor_mask] = Material.CAVE_FLOOR
-            repaired_depth[corridor_rows, corridor_cols] = (
-                start_depth + (end_depth - start_depth) * t
-            ).astype(np.float32)
-            repaired_type[corridor_mask] = repair_type_id
-
-        # Important: grow the main component for subsequent repairs.
-        main_mask |= component_mask | corridor_mask
-        _, nearest_indices = distance_transform_edt(
-            ~main_mask,
-            return_indices=True,
+    # A continuous wall of protected tiles can divide the map into independently
+    # repairable regions. Never erase an isolated region to report a successful join.
+    walkable = _is_walkable_grid(grid)
+    domains, _ = ndi_label(walkable | (grid == Material.SOLID_ROCK))
+    sizes = np.bincount(labels.ravel(), minlength=count + 1)
+    protected = set(
+        np.unique(
+            labels[(grid == Material.SHAFT_OPENING) | (grid == Material.DOOR_OPEN)]
         )
-        nearest_main_rows = nearest_indices[0]
-        nearest_main_cols = nearest_indices[1]
-
-        connected_count += 1
-
-    final_walkable = _is_walkable_grid(repaired_grid)
-    final_labels, final_component_count = ndi_label(final_walkable, structure=structure)
-
-    print(
-        "Connectivity repair complete: "
-        f"graph_repairs={connected_edges}, fallback_repairs={connected_count}, "
-        f"deleted_small={deleted_count}, final_components={final_component_count}."
     )
-
-    return repaired_grid, repaired_depth, repaired_type
+    regions: dict[int, list[int]] = {}
+    ids, offsets = np.unique(labels[walkable], return_index=True)
+    for component, domain in zip(ids, domains[walkable][offsets], strict=True):
+        regions.setdefault(int(domain), []).append(int(component))
+    for components in regions.values():
+        components.sort(key=lambda component: -sizes[component])
+        main = labels == components[0]
+        for component in components[1:]:
+            if sizes[component] < min_component_cells and component not in protected:
+                mask = labels == component
+                grid[mask], depths[mask], types[mask] = Material.SOLID_ROCK, np.nan, 0
+        # Relabel after every actual join: a single stroke may absorb other rooms.
+        for component in components[1:]:
+            if sizes[component] < min_component_cells and component not in protected:
+                continue
+            rr, cc = np.where(labels == component)
+            if main[rr[0], cc[0]]:
+                continue
+            nearest = distance_transform_edt(
+                ~main, return_distances=False, return_indices=True
+            )
+            tr, tc = nearest[:, rr, cc]
+            i = np.argmin((tr - rr) ** 2 + (tc - cc) ** 2)
+            start = (int(rr[i]), int(cc[i]))
+            end = (int(tr[i]), int(tc[i]))
+            if join(start, end):
+                merged, _ = ndi_label(_is_walkable_grid(grid))
+                main = merged == merged[end]
+    return grid, depths, types
 
 
 # === Main Orchestration Function (Modified to accept/pass rng) ===
+def _grade_floor_depths(grid: np.ndarray, depths: np.ndarray) -> None:
+    """Limit ordinary floor to a one-metre step along each cardinal passage."""
+    walkable = _is_walkable_grid(grid)
+    missing = walkable & ~np.isfinite(depths)
+    if missing.any():
+        sampled = walkable & np.isfinite(depths)
+        if sampled.any():
+            nearest = distance_transform_edt(
+                ~sampled, return_indices=True, return_distances=False
+            )
+            depths[missing] = depths[tuple(nearest[:, missing])]
+        else:
+            depths[missing] = 0.0
+    if not walkable.any():
+        return
+    # Each measured depth is an upper bound. A shallower neighbour supplies
+    # another bound one metre deeper per step, propagated only through floor.
+    values = np.rint(depths[walkable].astype(np.float64) * 100.0)
+    depths[walkable] = values / 100.0
+    indices = np.full(grid.shape, -1, dtype=np.int32)
+    indices[walkable] = np.arange(values.size)
+    horizontal = walkable[:, :-1] & walkable[:, 1:]
+    vertical = walkable[:-1] & walkable[1:]
+    a = np.concatenate((indices[:, :-1][horizontal], indices[:-1][vertical]))
+    b = np.concatenate((indices[:, 1:][horizontal], indices[1:][vertical]))
+    if not np.any(np.abs(values[a] - values[b]) > 100):
+        return
+    source = values.size
+    rows = np.concatenate((a, b, np.full(source, source, dtype=np.int32)))
+    cols = np.concatenate((b, a, np.arange(source, dtype=np.int32)))
+    offset = float(values.min()) - 1.0
+    weights = np.concatenate((np.full(2 * a.size, 100.0), values - offset))
+    graph = coo_matrix((weights, (rows, cols)), shape=(source + 1, source + 1)).tocsr()
+    depths[walkable] = (dijkstra(graph, indices=source)[:source] + offset) / 100.0
+
+
 def generate_shaped_cave(  # Added rng parameter
     augmented_nodes: list[dict],
     augmented_node_map: dict[int, Any],
@@ -1438,6 +1371,8 @@ def generate_shaped_cave(  # Added rng parameter
         corridor_radius_cells=1,
         repair_type_id=1,
     )
+
+    _grade_floor_depths(final_grid, depth_grid)
 
     # Theme adjustments based on transition payload
     if transition_payload:

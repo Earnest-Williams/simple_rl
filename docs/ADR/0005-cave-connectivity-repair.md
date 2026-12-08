@@ -40,3 +40,29 @@ Connectivity repair must:
   the whole shaping pipeline is moved behind a new production interface.
 - Generated Arrow output remains an artifact of the current pipeline; repairing
   old exported maps in place is not the canonical migration path.
+
+## Shape, clearance and player movement
+
+The backbone can now retain a convergence target in `linked_node_id`. The
+shaper draws that shortcut alongside the parent/child passages. Rooms have
+one footprint per node, including branch tips, and each outgoing passage
+gets an entrance. Chamber forms include small pockets and elongated halls
+with rock pillars. The hall's long axis follows the local branch direction.
+
+Repair tests cardinal adjacency, so a player using four movement keys can
+follow the joins. Rock may be excavated around a cliff or closed door.
+An impassable partition spanning the map leaves separate regions. Small
+isolated shafts and open doors keep their identity.
+
+In new cave Arrow files, `height` is vertical clearance, `floor_depth` is
+depth below the datum, and `floor_elevation` is signed integer ground height
+for movement. The shaper grades walkable passages to a maximum one-metre
+step between cardinal neighbors. The loader adds clearance to ground height
+for the ceiling. Older Arrow files retain their original loading convention.
+
+To compare seeds, run `python -m bench.bench_cave_generation --nodes 80`
+from the repository root. It times backbone growth, graph processing and
+shaping, including the shaper's existing debug PNG writes. The final two
+columns count cardinal floor regions before and after applying the game
+loader and its one-step walking limit. Increase the node cap to compare
+larger systems; individual branches can stop growing before reaching it.
