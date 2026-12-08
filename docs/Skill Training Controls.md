@@ -1,5 +1,7 @@
 # Skill Training Controls UI
 
+The controls are bound in [keybindings.toml](../config/keybindings.toml). This report records the original UI work; [skill status](Skill%20System%20Status.md) tracks the runtime boundary.
+
 **Date:** 2026-01-23
 **Branch:** `claude/evaluate-skill-system-BYqXi`
 **Status:** ✅ **COMPLETE**

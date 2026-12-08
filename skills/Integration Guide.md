@@ -1,5 +1,7 @@
 # Integration Guide: Skill System → simple_rl
 
+Historical integration proposal and performance targets. For the implemented compatibility layer, see [skill status](../docs/Skill%20System%20Status.md).
+
 ## Executive Summary
 
 This guide provides a **concrete, actionable plan** to integrate the DCSS-inspired skill system into simple_rl's EntityRegistry. All recommendations address the specific gaps identified in code review.

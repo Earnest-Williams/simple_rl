@@ -4,13 +4,13 @@ Simple RL is designed to load most game content from data files so that new cont
 
 ## Configuration driven assets
 
-All core assets live in the `config/` directory and are written in YAML or TOML:
+These YAML and TOML files configure gameplay and controls. Other content lives under `data/`; the renderer reads glyph metadata from `fonts/`.
 
 - `config.yaml` – global engine options
 - `entities.yaml` – templates for monsters, NPCs and portals
 - `items.yaml` – weapon and armor templates
 - `effects.yaml` – reusable effect definitions
-- `keybindings.toml`, `overlays.toml`, `settings.toml` – user interface and control configuration
+- `keybindings.toml`, `overlays.toml` – user interface and control configuration
 
 The engine loads these files on start, so changes are picked up the next time the game is launched.
 
@@ -48,17 +48,9 @@ AI behaviors live in different locations depending on their purpose:
 
 * **AI Testing Environment**: `auto/` provides a standalone simulation for testing and tuning GOAP behaviors before deploying to production.
 
-### Adding New Combat Behaviors
+### Adding a combat behavior
 
-1. Create a new module in `game/ai/` that implements the desired behavior
-2. Implement the behavior interface (typically a function that takes entity state and returns an action)
-3. Register the behavior in the AI dispatcher (`game/systems/ai_system.py`)
-4. Reference the behavior in entity templates via `entities.yaml`:
-   ```yaml
-   goblin_chief:
-     ai_type: "smart_kobold"
-     # ... other properties
-   ```
+Follow an existing dispatch path in [the AI system](../game/systems/ai_system.py) and its [game-facing strategies](../game/ai/strategy.py). The [entity templates](../config/entities.yaml) use fields such as `species` and `intelligence`. Check the loader and dispatch code before adding a new template field.
 
 ### Integrating GOAP AI
 
@@ -122,7 +114,7 @@ Generators should output data structures compatible with `game/world/game_map.py
 After editing configuration or adding code, verify your changes by running the game:
 
 ```bash
-python main.py
+python tools/play_game.py --first-playable --mode cli
 ```
 
 Early verification helps catch schema mistakes or Python errors before extensive gameplay.

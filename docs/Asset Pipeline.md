@@ -1,5 +1,7 @@
 # Asset pipeline
 
+The [glyph chart](../fonts/Glyph%20Name%20Chart.md) supplies names; [missing overland glyphs](missing_glyphs.md) tracks presentation gaps.
+
 This document is the source of truth for repository asset ownership, generated
 font artifacts, and update expectations.
 

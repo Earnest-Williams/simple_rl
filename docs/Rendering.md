@@ -1,5 +1,7 @@
 # Rendering Options
 
+The first-playable overland map has its own visibility policy and bypasses normal radial lighting and memory fading. Enter the cave to see the ordinary interior behavior described below. The [expedition tests](../tests/test_first_playable_expedition.py) cover the transition.
+
 The renderer supports additional controls for how remembered tiles fade over time.
 
 ## Lighting Pipeline

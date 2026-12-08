@@ -1,5 +1,7 @@
 # Compliance Report
 
+Dated audit of contributor-rule compliance. Current checks and CI coverage are listed in [Testing](Testing.md).
+
 Date: 2026-05-31
 
 This report records the current repository state against `AGENTS.md`. It

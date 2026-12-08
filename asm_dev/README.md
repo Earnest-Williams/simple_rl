@@ -1,5 +1,7 @@
 # ASM Development Directory
 
+Run [LOS parity tests](../tests/game/world/test_los_parity.py) when changing the shared kernel or fallback.
+
 ## Purpose
 
 This directory serves as the **staging area** for Assembly (ASM) language ports and optimizations. It contains experimental implementations, prototypes, and development branches for ASM-based performance enhancements to the simple_rl project.

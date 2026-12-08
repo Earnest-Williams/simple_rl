@@ -1,5 +1,7 @@
 # Lighting/FOV Visual Tool
 
+The [rendering guide](../../docs/Rendering.md) describes the production pipeline and the first-expedition overland visibility override.
+
 Run the GUI tool from the repository root:
 
 ```bash

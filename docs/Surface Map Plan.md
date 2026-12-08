@@ -1,5 +1,7 @@
 # Surface Map Plan
 
+Phases 1–6 have implementations for coordinates, semantics, materialization, journals, hydration, and population. Player movement does not yet drive chunk loading. The [lifecycle contract](Surface%20Lifecycle%20Contract.md) records the remaining recovery requirements. Outer-region simulation, dynamic LOD and faction knowledge below are design targets.
+
 ## Purpose
 
 The current overland generator produces useful terrain, hydrology, settlement,

@@ -1,5 +1,7 @@
 # Surface population, identity and hydration contract
 
+For the player-visible regional expedition, see [the walkthrough](First%20Playable%20Expedition%20Loop.md). The surface regression job and its exclusions are listed in [Testing](Testing.md).
+
 This note describes the **runtime boundary** implemented on PR #262. It is
 not an assertion that the surface modules are already wired into the game loop.
 
@@ -198,7 +200,7 @@ multichunk load/dehydrate/reload, player exclusion, negative/translated
 viewports, skill-row recovery, spring ownership and lossless tile replay.
 
 The dedicated workflow runs the broader repository suite (excluding the
-independently broken window-manager height-toggle test), with Qt configured
+window-manager height-toggle test excluded by workflow configuration), with Qt configured
 offscreen and EGL libraries installed. Ruff gates modified Python files.
 Black gates all new/formatted files and checks **changed line ranges only**
 in legacy `registry.py`, `store.py`, and `surface_materializer.py`, so

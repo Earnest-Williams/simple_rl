@@ -1,6 +1,6 @@
 # Skill System Status
 
-Date: 2026-05-31
+The [game-facing API](../game/skills/__init__.py) includes compatibility wrappers. The [registry](../game/entities/registry.py) owns live skill state, and the [surface adapter](../game/world/registry_actor_store.py) snapshots and restores the separate skill rows with an actor.
 
 This is the source-of-truth status page for skill-system documentation.
 

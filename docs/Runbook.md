@@ -6,17 +6,14 @@ when you need deeper subsystem-specific context.
 
 ## Environment setup
 
-Simple RL targets Python 3.11 or newer. Create an isolated environment before
-running tools or demos:
+Run commands from the repository root unless a component directory is specified. For the environment used by the project:
 
 ```bash
-python -m venv .venv
-source .venv/bin/activate
-pip install -e ".[dev]"
+mamba env create -f environment.yml
+mamba activate simple_rl
 ```
 
-The editable install pulls runtime dependencies from `pyproject.toml` and the
-pinned development tools used by the repository checks.
+For developer tools in that environment, install `python -m pip install -e '.[dev]'`. A Python 3.11+ venv with the same editable install is an alternative. The mamba definition also supplies FFmpeg and pygame. GUI SVG loading imports CairoSVG and needs its native Cairo library. With Cairo installed on the host, run `python -m pip install CairoSVG` for GUI use. CairoSVG is currently missing from the dependency manifests.
 
 ## Main game and orchestration
 
@@ -35,7 +32,7 @@ sample output should be checked in.
 
 | Task | Command | Notes |
 | --- | --- | --- |
-| Run the scripted dungeon pipeline | `cd Dungeon && ./run.sh` | Runs the root dungeon generation workflow from the component script. |
+| Run the scripted dungeon pipeline | `cd Dungeon && ./run.sh` | Runs the component pipeline inside `Dungeon/`. The script removes matching prior debug images, logs, and generated outputs there. |
 | Compile the dungeon package | `python -m compileall -q Dungeon` | Fast syntax check for generation code. |
 
 Use `Dungeon/README.md` for algorithm details and generated debug-output notes.
@@ -76,19 +73,15 @@ Production rendering, light-aware FOV, and memory behavior live under
 | Regenerate glyph metadata | `python scripts/generate_glyphs.py` | Updates `fonts/glyphs.yaml` and `fonts/glyphs_report.txt`. |
 | Check asset policy | Read [`docs/Asset Pipeline.md`](./Asset%20Pipeline.md) | Source of truth for generated font assets. |
 
-## Standard repository checks
-
-Run these before submitting code changes:
-
-Use Black as the formatter and Ruff for linting checks.
+## Generate and inspect an overland region
 
 ```bash
-black .
-ruff format .
-ruff check .
-mypy .
-python scripts/check_deterministic_random.py
-pytest -q
+python tools/generate_overland.py --seed 1337 --with-starting-port --out-dir tmp/overland/port
+python tools/inspect_overland.py tmp/overland/port --view traversal
 ```
 
-For current check ownership and troubleshooting notes, see `docs/Testing.md`.
+Choose a fresh output directory for another run. See [Overland generation](Overland%20Generation.md) for artifact schemas and actor-specific views.
+
+## Development checks
+
+[Testing](Testing.md) lists the local checks, CI triggers, and suite exclusion. [Contributing](Contributing.md) covers change ownership and submission.

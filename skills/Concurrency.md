@@ -1,8 +1,3 @@
-"""Concurrency and thread safety guidelines for skill system.
-
-CRITICAL: Read this before using skills in multi-threaded contexts.
-"""
-
 # Concurrency Guidelines for Skill System
 
 ## Overview

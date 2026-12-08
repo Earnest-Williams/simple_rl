@@ -1,5 +1,7 @@
 # Sound System Documentation
 
+Use [the sound configuration](../config/sounds.yaml) for playback settings and [the sound tests](../tests/test_sound_system.py) for executable examples. Monster hearing uses the [perception flow fields](../pathfinding/README.md).
+
 The Simple RL sound system provides situationally appropriate sound effects and background music that enhance the gameplay experience. The system is designed to be:
 
 - **Situational**: Background music and sound effects adapt to the current game context

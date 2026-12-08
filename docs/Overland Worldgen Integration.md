@@ -1,5 +1,7 @@
 # Overland Worldgen Integration
 
+This integration note records the shift to regional terrain generation. The [artifact reference](Overland%20Generation.md) tracks the current export contract, and the [expedition guide](First%20Playable%20Expedition%20Loop.md) describes its gameplay consumer.
+
 ## What Changed
 
 The world generator has been pivoted from settlement-first plumbing toward an

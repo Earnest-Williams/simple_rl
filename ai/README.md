@@ -2,9 +2,7 @@
 
 ## Purpose
 
-This component implements the core artificial intelligence for **non-adventurer NPCs** residing in persistent, evolving communities within the game world. It focuses on simulating complex social behaviors, daily routines, learning, and adaptation based on individual traits and experiences, distinct from the combat/survival-oriented GOAP AI used for adventurers and monsters (`auto/`).
-
-Future plans include potentially allowing the player character to be managed by this AI system when in a "community manager" mode, and enabling NPCs transitioning between adventuring and community life to switch AI systems.
+The [community prototype](v9.py) models non-adventurer NPCs, daily routines and habit learning. Production callers use [game/ai](../game/ai/); the [AI ownership decision](../docs/ADR/0002-ai-boundaries.md) describes how prototype behavior graduates into gameplay.
 
 ## Core Functionality (Based on v9.py - v8.py is obsolete)
 
@@ -36,35 +34,3 @@ Future plans include potentially allowing the player character to be managed by 
   directly.
 * **Removal condition**: Delete or split `v9.py` after the useful community-AI
   concepts are promoted into production modules, ADRs, or tracked issues.
-
-## Dependencies
-
-* **Python:** 3.x
-* **Core Libraries:** `numpy`
-* **Project Dependencies:**
-    * `game_rng.GameRNG`: For all random number generation. Import with `from utils.game_rng import GameRNG`.
-    * Likely depends on data structures/constants defined elsewhere (e.g., `Home`, `Field`, `CROPS`, `Weather`, `Calendar`, `Behavior` definitions - potentially shared with other modules or defined centrally). *Exact dependencies need verification during integration.*
-
-## Status & Integration
-
-This AI system is retained as an R&D prototype for community-based NPC
-behaviors distinct from the combat-oriented GOAP AI integrated into the main
-game.
-
-**Current Status:**
-* ⚠️ **R&D prototype**: Core concepts exist but need focused extraction and tests.
-* ❌ **Not imported by production gameplay**: The main game should continue to use
-  `game/ai/` and integrated GOAP APIs until specific concepts are promoted.
-* 🔄 **Planned integration path**: Community NPC behavior should be extracted into
-  typed, tested modules under `game/ai/` or another documented production owner.
-* 🔄 **Future features**: NPCs transitioning between adventuring and community life
-  may switch between this AI and the combat GOAP AI after that boundary is tested.
-
-**Integration Roadmap:**
-1. Normalize trait systems between this AI and the player/adventurer trait system
-2. Create community environment system for NPCs to inhabit
-3. Integrate with `game/game_state.py` orchestrator
-4. Add NPC spawning/management to entity registry
-5. Connect with resource management, time, and weather systems
-
-This AI is intended to work alongside (not replace) the integrated GOAP AI system, with NPCs potentially switching between AI systems based on their current role (community member vs. adventurer).

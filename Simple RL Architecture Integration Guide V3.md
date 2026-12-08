@@ -1,5 +1,7 @@
 # simple_rl: Comprehensive Systems Architecture & Integration Guide (v3.0)
 
+This June design baseline records integration proposals. Use the [runtime architecture](docs/Architecture.md) to trace the current launchers and persistence boundaries.
+
 **Status:** Updated consolidated architecture guide  
 **Basis:** Comparison of uploaded v2.0 and v2.1 drafts against current repository documentation and discoverable repository paths  
 **Last updated:** 2026-06-06

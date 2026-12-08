@@ -1,4 +1,9 @@
-## [Unreleased] - Fixes
+# Changelog
+
+## Unreleased
+
+- Documented the three recovery requirements before surface streaming enters the game loop. See the [surface lifecycle contract](Surface%20Lifecycle%20Contract.md).
+- Added the [documentation index](README.md), updated the playable walkthrough and reconciled setup and CI guidance.
 
 ### Fixed
 - Flow-field pathfinding (`game/systems/pathfinding/flowfield.py`): the Dijkstra loop dropped live cells because of a float64/float32 comparison, leaving much of the map unreached; it now runs as a Numba kernel (~74x faster turns in `bench/bench_advance_turn.py`).

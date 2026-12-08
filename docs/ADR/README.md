@@ -1,5 +1,7 @@
 # Architecture decision records
 
+For the two runtime entry paths and their consumers, see the [architecture map](../Architecture.md).
+
 Architecture decision records (ADRs) capture current repository-wide decisions
 that prevent duplicate systems, R&D prototypes, and compatibility shims from
 being mistaken for canonical implementation paths.

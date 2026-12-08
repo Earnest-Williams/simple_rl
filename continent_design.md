@@ -1,5 +1,7 @@
 # Continent Environment and Biomes
 
+The [regional generator reference](docs/Overland%20Generation.md) identifies the terrain, hydrology and traversal data currently produced from this setting.
+
 ## Purpose
 
 This document describes the major environmental logic of the game region: its scale, climate, geology, hydrology, biomes, flora, fauna, and ecological rules. It is intended as background guidance for world generation, overland map design, materials, creature placement, settlement placement, encounter design, and dungeon-transition logic.

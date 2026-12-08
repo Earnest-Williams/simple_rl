@@ -1,5 +1,7 @@
 # `utils/core.py` - Enhanced Output Generation
 
+This guide covers [utils/core.py](core.py). For seeded randomness and snapshot utilities, see the [utilities guide](README.md).
+
 This module provides reproducible, varied text generation using the project's deterministic `GameRNG` system. All variation is testable, replayable, and integrates cleanly with the logging and testing infrastructure.
 
 ## Features

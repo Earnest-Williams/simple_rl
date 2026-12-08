@@ -27,16 +27,9 @@ The system can generate a dynamic overland region, merge a starting port into
 that region, write inspectable Arrow artifacts, and derive traversal behavior
 for different actor profiles.
 
-## Near-Term Goal
+## Runtime handoff
 
-Turn overland data into playable movement and routing.
-
-The immediate milestone is:
-
-```text
-A seeded overland region can generate actor-specific movement grids and route
-between meaningful surface features, with seasonal hydrology changing the route.
-```
+The regional route and repair data now feed the [playable expedition](First%20Playable%20Expedition%20Loop.md). Richer survey evidence is a follow-up. The numbered steps below preserve the original generator work breakdown. For implemented schemas and commands, use [Overland generation](Overland%20Generation.md).
 
 ## Completed: Add Overland Pathfinding
 
@@ -328,7 +321,4 @@ to emit/use CLEAR/REPAIRED states in metadata and features.
 - Black/ruff/mypy clean on edited files (pre-existing errors in settlegen/ ignored)
 
 This completes Phase 5 (runtime metadata) and advances settlement-road work.
-Next slice: integrate evidence tags into runtime survey/knowledge systems or
-expand repair simulation to affect traversal costs in actor_traversal.py (now complete: Option B implemented - metadata sidecar drives REPAIRED=0.75x cost, BLOCKED=inf in movement_cost_for_actor/build_actor_cost_grid; tests, generation, and inspect verified).
-
-See `docs/Overland Roadmap.md` for long-term direction.
+See [Overland roadmap](Overland%20Roadmap.md) for the longer-term direction.
