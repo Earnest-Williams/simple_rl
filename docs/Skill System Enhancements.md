@@ -1,5 +1,7 @@
 # Skill System Enhancements
 
+Implementation report for the branch named below. [Skill status](Skill%20System%20Status.md) tracks current runtime ownership.
+
 **Date:** 2026-01-23
 **Branch:** `claude/evaluate-skill-system-BYqXi`
 **Status:** ✅ **COMPLETE**

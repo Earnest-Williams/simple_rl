@@ -1,5 +1,7 @@
 # Persistent Player-Scale Map Systems: CDDA-like Technical Overview
 
+Comparative design reference for the [surface plan](Surface%20Map%20Plan.md). The [lifecycle contract](Surface%20Lifecycle%20Contract.md) describes the Simple RL implementation.
+
 Technical comparison of map architectures and gameplay loops for games that need a **persistent map at player scale**: a world the player can physically traverse, alter, revisit, and reason about over time.
 
 The center of gravity is **Cataclysm: Dark Days Ahead (CDDA)**: a strategic overmap feeds into dense local tile simulation, while the local world preserves meaningful player-scale state. The broader purpose of this document is to identify neighboring designs that solve related problems: persistent terrain and object state, exploration across scales, procedural spatial content, travel friction, logistics, encounter generation, and emergent survival pressure.

@@ -1,5 +1,7 @@
 # World Generator Design — Fully Integrated Specification
 
+Planet-scale design specification. For the playable regional implementation, exported data, and inspector commands, see [Overland generation](Overland%20Generation.md).
+
 **Version:** 2.0.0 (Canonical Overrides Applied)  
 **Status:** Complete specification with reference kernels
 

@@ -1,5 +1,7 @@
 # Entity Store Migration
 
+Surface persistence adds a world-level actor identity above the transient store slot. See [actor identity and hydration](Surface%20Lifecycle%20Contract.md) for serialization and recovery requirements.
+
 Related documents: [Architecture](./Architecture.md),
 [Current Status](./Current%20Status.md),
 [Performance Analysis](./Performance%20Analysis.md), [Testing](./Testing.md), and

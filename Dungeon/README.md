@@ -38,7 +38,11 @@ The generation process follows a multi-stage pipeline orchestrated by `run.sh` (
 
 ## Usage
 
-During development, the pipeline is typically executed via the `run.sh` script:
+From the repository root, generate the shared shaped artifact and open it:
 
 ```bash
-./run.sh
+python orchestrator.py
+python tools/play_game.py --arrow generated_dungeon.arrow --mode cli
+```
+
+For per-stage JSON and debug output, run `(cd Dungeon && ./run.sh)`. This component script removes old matching debug images, logs and generated outputs before writing the next run. [ADR 0006](../docs/ADR/0006-debug-viewer-pipeline-boundaries.md) describes how debug viewers reuse the shared pipeline.

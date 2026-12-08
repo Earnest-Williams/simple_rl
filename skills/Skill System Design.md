@@ -1,5 +1,7 @@
 # Enhanced DCSS-Inspired Skill System for simple_rl
 
+Design reference for the progression model. Use the [package guide](README.md) to locate implemented APIs and [skill status](../docs/Skill%20System%20Status.md) for gameplay integration.
+
 ## Design Philosophy
 
 This skill system combines DCSS's proven mechanics with simple_rl's performance-first architecture:

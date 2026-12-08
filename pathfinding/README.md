@@ -1,5 +1,7 @@
 # simple_rl/pathfinding - Perception Simulation System
 
+For route finding and movement costs on the regional map, see [overland generation](../docs/Overland%20Generation.md). The flow and scent APIs here serve the perception layer.
+
 ## Purpose
 
 This component simulates non-visual perception modalities, primarily **noise propagation** and **scent tracking**, intended to provide input for agent AI systems (like the GOAP planner in `auto/`). While named `pathfinding` (due to its conceptual origin in the game Sil, where perception was coupled with pathfinding), this module *does not* contain pathfinding algorithms itself. Instead, it generates the perception data (e.g., noise cost maps, scent trails) that pathfinding routines or decision-making logic can utilize.
@@ -17,7 +19,7 @@ The goal is to enable agents (particularly monsters or NPCs with heightened sens
 
 ## Dependencies
 
-* **Python:** 3.x
+* **Python:** 3.11+
 * **Core Libraries:**
     * `numpy`: For grid data structures.
     * `numba`: For JIT-accelerating core propagation kernels.

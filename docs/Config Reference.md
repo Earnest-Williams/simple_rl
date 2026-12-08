@@ -1,5 +1,7 @@
 # Configuration and data reference
 
+For a worked example of consuming the configuration, see [the playable expedition](First%20Playable%20Expedition%20Loop.md). The terminal walker parses its own commands; graphical bindings come from the TOML file.
+
 This reference lists the repository's checked-in configuration and data files,
 who consumes them, and the high-level shape expected by current code. It is not
 a replacement for runtime validation; update it whenever configuration semantics
@@ -18,10 +20,13 @@ change.
 | `config/items.yaml` | Item registry loading | `templates` mapping keyed by item template ID. Templates describe item name, glyph, foreground color, item type, equipment slot, flags, attributes, effects, mount points, and attachment metadata. |
 | `config/effects.yaml` | Effect-system configuration | `effects` mapping keyed by effect ID. Entries describe effect type, target category, logic handler, trigger event or conditions when applicable, params, and description. |
 
+`config/settings.toml` is an empty placeholder. Use `config/config.yaml` for the application settings described above.
+
 ## Data files
 
 | File or group | Consumer | Shape and notes |
 | --- | --- | --- |
+| `data/expedition/roster_pools.yaml` | Expedition design data | Roster pools are checked in. The first-playable launcher has no runtime loader for this file. |
 | `data/items.json` | Item/content data consumers | JSON item data retained separately from YAML item templates. Keep IDs stable when referenced externally. |
 | `data/monsters.json` | Monster/content data consumers | JSON monster definitions for content experiments and integration. |
 | `data/lexica/*.json`, `data/lexica/*.yaml` | `tools/sample_variants.py` and narrative/template generation | Lexicon files contain word lists such as `adjectives`, `nouns`, `features`, `verbs`, `adverbs`, and `clauses`. |

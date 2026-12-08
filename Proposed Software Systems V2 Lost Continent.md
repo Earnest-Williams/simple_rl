@@ -1,5 +1,7 @@
 # Proposed Software Systems for Lost Continent Expedition Roguelike
 
+For the implemented parts of the expedition and the owners of their runtime state, see [current status](docs/Current%20Status.md).
+
 ## Version 2: Integrated Proposal Set
 
 This document updates and expands the earlier `Proposed Software Systems.md` draft. It incorporates the current Simple RL repository architecture, the Lost Continent Expedition vision, and the pinned future-system ideas that are not yet implemented but now belong in the design backlog.

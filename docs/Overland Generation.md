@@ -1,5 +1,7 @@
 # Overland Generation
 
+To exercise the generated start region through the player action loop, follow the [expedition walkthrough](First%20Playable%20Expedition%20Loop.md).
+
 ## Purpose
 
 Overland generation is the primary terrain contract for the game world. It

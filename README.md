@@ -6,67 +6,31 @@
 > *“It is not down on any map; true places never are.”*
 > — Herman Melville, Moby-Dick
 
-A simulation-heavy roguelike/RPG research project emphasizing determinism, complex AI, multi-stage 3D cave generation, and deep perception systems.
+Lost Continent Expedition is a deterministic expedition roguelike. Start at a ruined harbor, survey an old road, clear a blockage, investigate a cave, and bring the discovery home. The repository also contains the cave and overland generators, an AI simulation harness, and experiments in perception, skills, and magic.
 
-## Milestone & Status Summary
+## Play the expedition
 
-Active. Canonical roguelike/RPG research project.
-
-- **Entity Store Architecture**: Transitioned the engine to a robust, array-oriented entity store.
-- **First Playable Expedition Loop**: Fully functional overland map and expedition flow (surveying, navigating blockages, discovering locations).
-- **Cave Handoff and Minimal Interior**: Completed the vertical slice for transitioning between the overland map and a generated interior cave map, including tracking transition metadata (cave types, seasonal flow states) and looping back to the surface to complete an expedition.
-
-## Core Game Systems
-
-- **Procedural Generation (`Dungeon/`, `worldgen/`)**: Polars/graph-based multi-stage cave generation preserving 3D depth, and robust overland map generation.
-- **Perception & AI (`ai/`, `auto/`, `pathfinding/`)**: Multi-sense perception (visual, audio, scent, memory) feeding into a GOAP (Goal-Oriented Action Planning) testbed and production AI.
-- **Main Engine (`game/`, `engine/`)**: Integrated combat, movement, equipment, and world management systems.
-- **Magic & Effects (`magic/`)**: A scripting foundation (macro expansion + Brainfuck interpreter) for esoteric spell systems.
-
-## Project Layout
-
-```text
-simple_rl/
-  ai/             Experimental community-based NPC AI.
-  auto/           GOAP-based combat/survival AI testbed.
-  docs/           Extensive architecture, lore, and planning notes.
-  Dungeon/        Procedural cave generation pipeline (Graph → Processing → Shaping).
-  engine/         Core action handling, rendering layers, and base loops.
-  game/           Main integrated game engine and runtime state.
-  magic/          Experimental scripting foundation for spell systems.
-  pathfinding/    Non-visual perception (noise, scent) and pathfinding algorithms.
-  scripts/        Development helper scripts.
-  tests/          Pytest coverage for the core systems.
-  worldgen/       Overland map and settlement generation.
-```
-
-## Runtime and Tooling Files
-
-- `pyproject.toml`: The canonical Python packaging and tool-configuration file. Targets Python 3.11+, configures pytest, and handles core project metadata.
-- `environment.yml`: Defines a Conda/mamba environment named `simple_rl`. Installs core dependencies like Polars, NumPy, Numba, PySide6, and Pytest.
-
-## Quickstart
-
-1. Clone and enter the directory.
-2. Initialize and activate the environment:
-   ```bash
-   mamba env create -f environment.yml
-   mamba activate simple_rl
-   ```
-3. Run the main game:
-   ```bash
-   sdc
-   # or
-   python -m lights_dev
-   ```
-
-## Tests
-
-The project maintains a comprehensive test suite (currently 270+ passing tests) covering everything from FOV caching and walkability checks to GOAP AI behavior and full expedition loops.
+Run from the repository root. The supplied environment selects Python 3.11.
 
 ```bash
-mamba run -n simple_rl pytest
+mamba env create -f environment.yml
+mamba activate simple_rl
+python tools/play_game.py --first-playable --mode cli
 ```
+
+Type `survey` at the harbor. Move with WASD, use `repair` at the blockage, and use `enter` at the cave. Survey inside, use the exit, then wait or survey back at port to complete the expedition. For the graphical launcher use `--mode gui`. The expedition defaults to seed `20260604`.
+
+## Find your way around
+
+| To… | Start here |
+| --- | --- |
+| Play through the expedition, including GUI controls | [Expedition guide](docs/First%20Playable%20Expedition%20Loop.md) |
+| Generate a dungeon, inspect an overland region, or run a simulation | [Runbook](docs/Runbook.md) |
+| Trace gameplay through the engine | [Architecture](docs/Architecture.md) |
+| See what is integrated and what still needs work | [Current status](docs/Current%20Status.md) |
+| Work on persistence across surface chunks | [Surface lifecycle contract](docs/Surface%20Lifecycle%20Contract.md) |
+| Set up for development and reproduce CI checks | [Contributing](docs/Contributing.md) · [Testing](docs/Testing.md) |
+| Browse the setting, proposals, subsystem guides, and decision records | [Documentation index](docs/README.md) |
 
 ## Development Principles
 

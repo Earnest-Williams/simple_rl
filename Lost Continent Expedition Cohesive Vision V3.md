@@ -1,5 +1,7 @@
 # Lost Continent Expedition Roguelike
 
+The playable introduction to this setting is the [ruined-harbor expedition](docs/First%20Playable%20Expedition%20Loop.md).
+
 ## Cohesive North Star, Systems Vision, and Future Design Spine
 
 **Working title:** Lost Continent Expedition Roguelike

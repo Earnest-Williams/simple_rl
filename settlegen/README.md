@@ -12,7 +12,7 @@ The procedural generator exposes a stable API contract. The components forming t
 - `Settlement`: The final generated container containing districts, roads, buildings, gates, docks, magic sites, final population, and a typed generation report.
 - `GenerationReport`: A stable report of requested, placed, and failed facilities, including reason codes for failures.
 - `TerrainCode`: The canonical enum representing all generated terrain types on the grid.
-- [worldgen/settlements/translate.py](file:///home/earnest/code_projects/simple_rl/worldgen/settlements/translate.py): The translator converting settlement grids and properties into Simple RL native datatypes (overland tiles, etc.).
+- [worldgen/settlements/translate.py](../worldgen/settlements/translate.py): The translator converting settlement grids and properties into Simple RL native datatypes (overland tiles, etc.).
 
 ## Design goals
 
@@ -24,7 +24,10 @@ The procedural generator exposes a stable API contract. The components forming t
 
 ## Install locally
 
+From the repository root, the Simple RL environment includes the generator. To install the settlement subproject and its optional extras separately:
+
 ```bash
+cd settlegen
 pip install -e .
 # Optional acceleration and analytics:
 pip install -e '.[fast,analytics]'

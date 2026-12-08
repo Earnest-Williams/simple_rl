@@ -1,5 +1,7 @@
 # Simple RL — LLM / Agent Engineering Instructions
 
+Use `docs/Runbook.md` for setup and `docs/Testing.md` for workflow coverage.
+
 ## Status and scope
 
 This is the canonical instruction set for all LLMs, Codex agents, automated code assistants, and human contributors working in this repository.

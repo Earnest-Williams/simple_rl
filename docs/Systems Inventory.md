@@ -1,5 +1,7 @@
 # Simple RL - Systems Inventory
 
+Historical inventory from January 2026. Use [Current status](Current%20Status.md) for present ownership, maturity and playable features.
+
 **Date:** 2026-01-16
 **Purpose:** Comprehensive inventory of all systems in the merged codebase
 

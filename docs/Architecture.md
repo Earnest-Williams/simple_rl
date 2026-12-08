@@ -1,7 +1,6 @@
 # Architecture Overview
 
-High-level map of the Simple RL codebase.  Each module has its own
-`README.md` with detailed documentation; this file provides cross-references.
+Use this map to find the owner of a runtime behavior. [Current status](Current%20Status.md) records integration boundaries and [the documentation index](README.md) covers design and component references.
 
 ## Module map
 
@@ -18,55 +17,24 @@ High-level map of the Simple RL codebase.  Each module has its own
 | `game/skills/` | Skill system integration with game engine | [`game/skills/README.md`](../game/skills/README.md) |
 | `magic/` | Spell system with Brainfuck interpreter backends | — |
 | `pathfinding/` | Perception systems: noise & scent propagation | [`pathfinding/README.md`](../pathfinding/README.md) |
+| `settlegen/` | Settlement generation and starting-port merge inputs | [Settlement guide](../settlegen/README.md) |
 | `scripts/` | CLI tools, validators, linters, sync scripts | — |
 | `simulation/` | Zone-based simulation scheduler | — |
 | `skills/` | Standalone 29-skill DCSS-style progression system | [`skills/README.md`](../skills/README.md) |
 | `tools/` | Development tooling (style scripts, utilities) | — |
 | `utils/` | Shared utilities: GameRNG, helpers, savegame, logging | [`utils/README.md`](../utils/README.md) |
-| `worldgen/` | Cube-sphere procedural world generation | — |
+| `worldgen/` | Regional overland generation and planet-scale kernels | — |
 
-## Key data flows
+## Runtime paths
 
-```
-orchestrator.py
-  ├─ Dungeon/ (cave generation) → Polars IPC
-  ├─ utils/shaped_map.py → GameMap
-  ├─ engine/ (rendering pipeline)
-  │    ├─ render_lighting.py (production lighting)
-  │    ├─ render_entities.py (items, NPCs)
-  │    └─ renderer.py (compositing)
-  ├─ game/world/
-  │    ├─ light_fov.py (advanced light-aware FOV)
-  │    └─ memory.py (map memory fade and traits)
-  ├─ game/ (turn processing)
-  │    ├─ game_state.py (central state)
-  │    ├─ systems/ (combat, movement, sound, AI)
-  │    └─ ai/ (GOAP, strategy, species behaviors)
-  └─ simulation/ (zone scheduler)
-```
+| Entry point | Input and handoff | Consumer |
+| --- | --- | --- |
+| `tools/play_game.py --first-playable` | Seeded overland starting region, settlement and regional metadata become a GameMap and expedition state. | CLI or Qt input feeds the main loop. Survey, repair and transition actions advance the objective. |
+| `orchestrator.py` (also `main.py`) | Cave graph → processing → shaping → Arrow IPC. | Play the saved map with `tools/play_game.py --arrow generated_dungeon.arrow`; debug viewers also reuse the generation pipeline. |
+| Surface chunk APIs | Materialize regional features, overlay journal edits, reserve actor identities and restore eligible actors to the registry. | Real-registry integration tests exercise this path. Runtime chunk loading still needs recovery handling and game-loop wiring. |
 
-## Shared infrastructure
+The entity registry owns live components and occupancy. The surface identity ledger reserves generated IDs across a world; a chunk journal holds local mutations and inactive actor snapshots. An actor's stable ID survives reuse of its active array slot. See the [lifecycle contract](Surface%20Lifecycle%20Contract.md) for recovery and ownership.
 
-- **`common/tuning.py`** — Cross-cutting numeric constants (see
-  [`docs/Engineering.md`](./Engineering.md))
-- **`common/constants.py`** — Material and feature-type enums
-- **`common/types.py`** — Grid type aliases
-- **`utils/game_rng.py`** — Deterministic RNG (used everywhere)
-- **`skills/constants.py`** — Skill-balance tuning parameters
+## Design decisions
 
-## Documentation index
-
-| Document | Location |
-|----------|----------|
-| Engineering rules | [`docs/Engineering.md`](./Engineering.md) |
-| LLM critical rules | [`docs/LLM_CRITICAL_RULES.md`](./LLM_CRITICAL_RULES.md) |
-| Architecture (this file) | [`docs/Architecture.md`](./Architecture.md) |
-| Changelog | [`docs/Changelog.md`](./Changelog.md) |
-| Systems inventory | [`docs/Systems Inventory.md`](./Systems%20Inventory.md) |
-| Performance analysis | [`docs/Performance Analysis.md`](./Performance%20Analysis.md) |
-| Compliance report | [`docs/Compliance Report.md`](./Compliance%20Report.md) |
-| Rendering | [`docs/Rendering.md`](./Rendering.md) |
-| Sound system | [`docs/Sound System.md`](./Sound%20System.md) |
-| Modding guide | [`docs/Modding.md`](./Modding.md) |
-| World gen design | [`docs/World Generator Design Proposal.md`](./World%20Generator%20Design%20Proposal.md) |
-| Skill system docs | [`docs/Skill System Evaluation.md`](./Skill%20System%20Evaluation.md) |
+The [decision records](ADR/README.md) cover randomness, AI, skills, perception, cave connectivity, debug viewers and the magic runtime. The [integration guide](../Simple%20RL%20Architecture%20Integration%20Guide%20V3.md) records the broader design.

@@ -1,5 +1,7 @@
 # simple_rl/auto - GOAP AI Development & Tuning Environment
 
+From the repository root, run `python -m auto.main --help` to inspect the harness options. Gameplay calls the [production planner](../game/ai/goap.py) through its game-facing adapter.
+
 ## Purpose
 
 This directory contains the simulation environment and development tools for **combat-oriented agents** (adventurers, monsters) designed to operate within hostile environments like the procedurally generated dungeons (`Dungeon/`). It utilizes the Goal-Oriented Action Planning (GOAP) paradigm to drive agent behavior.

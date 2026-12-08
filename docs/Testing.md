@@ -1,82 +1,24 @@
-# Testing, linting, and CI status
+# Testing and continuous integration
 
-This document records the repository's expected local checks, what each check
-covers, and current CI coverage gaps.
+Use the [development setup](Runbook.md#environment-setup) and run from the repository root. On headless Linux set `QT_QPA_PLATFORM=offscreen` before importing Qt. The surface CI image installs `libegl1` and `libopengl0`.
 
-## Setup
+| Question | Command |
+| --- | --- |
+| Does the expedition complete through normal movement and actions? | `python -m pytest -q tests/test_first_playable_expedition.py tests/integration/test_first_playable_launcher.py` |
+| Does the surface lifecycle work with the real registry? | `python -m pytest -q tests/test_surface_lifecycle_integration.py tests/test_surface_production_regressions.py` |
+| What does the full suite report here? | `python -m pytest -q` |
+| What does the broad surface CI test step run? | `python -m pytest -q --ignore=tests/engine/test_window_manager_height_toggle.py` |
+| Are game random sources and generated policy copies consistent? | `python scripts/check_deterministic_random.py` and `python scripts/sync_llm_policy.py --check` |
+| Do the changed Python files meet the configured tooling rules? | `python -m black --check PATH`, `python -m ruff check PATH`, and `python -m mypy PATH` |
 
-Use Python 3.11 or newer and install the development extra before running the
-full check suite:
+## What GitHub runs
 
-```bash
-python -m venv .venv
-source .venv/bin/activate
-pip install -e ".[dev]"
-```
+- [Policy sync](../.github/workflows/llm_policy_sync_check.yml) checks policy copies and deterministic randomness on pushes and pull requests targeting main or master.
+- [Surface regressions](../.github/workflows/surface-regressions.yml) runs on matching pull-request paths or manual dispatch. It runs focused lifecycle tests, then the broad suite with the window-height test excluded. Selected modules have blocking formatting, lint, and strict typing checks. Repository-wide mypy reports separately and may fail without failing the job.
+- [Typing modernization](../.github/workflows/modernize.yml) is manually dispatched and pushes a modernization branch. It is a maintenance operation.
 
-## Required local checks
+A documentation-only PR ordinarily triggers the policy workflow. To reproduce the surface job, use its exact file lists, Python 3.11, and editable dev install. Report the interpreter, command, exclusions, and failures with any test count. The full suite imports the graphical window manager during collection. In a pip environment missing CairoSVG, collection stops in the SVG tileset loader before gameplay tests run. Install `CairoSVG` in the environment (with native Cairo available) to exercise this path. The window-height test passed individually with that dependency on Python 3.12.16.
 
-| Check | Command | Purpose |
-| --- | --- | --- |
-| Black formatting | `black .` | Applies the repository's 88-column formatting policy. |
-| Ruff linting | `ruff check .` | Runs pycodestyle, pyflakes, isort, pyupgrade, bugbear, and simplify rules configured in `pyproject.toml`. |
-| Strict typing | `mypy .` | Enforces the repository's strict typing configuration for non-quarantined modules and verifies the documented historical backlog remains isolated. |
-| Deterministic randomness | `python scripts/check_deterministic_random.py` | Fails on direct nondeterministic randomness in game logic. |
-| Unit tests | `pytest -q` | Runs the Python test suite. |
-| Syntax smoke test | `python -m compileall -q .` | Catches parser/import-syntax blockers across Python files. |
-| LLM policy sync | `python scripts/sync_llm_policy.py --check` | Confirms generated agent-policy copies match the source policy. |
+## Local verification on December 8, 2026
 
-The deterministic-randomness checker intentionally treats `settlegen/` as an
-approved subproject boundary. `settlegen` owns a seed-based deterministic NumPy
-API; Simple RL integration code must derive that seed from `GameRNG` before
-calling into it.
-
-## CI coverage
-
-The repository currently has workflows for LLM policy synchronization,
-deterministic-randomness checking, and the modernization pipeline. Local
-contributors should still run the required local checks above because not every
-local quality gate is represented by CI yet.
-
-Known CI follow-up items:
-
-1. Ensure CI runs the same pinned `black`, `ruff`, and `mypy` versions declared
-   in `pyproject.toml`.
-2. Add a test job that installs `.[dev]` and runs `pytest -q`.
-3. Keep any modernization job aligned with `pyupgrade --py311-plus`, Ruff fixes,
-   and Black formatting.
-
-## Verification snapshot and current caution
-
-The 2026-06-01 final audit follow-up recorded these local results in a fully
-provisioned editable `.[dev]` environment:
-
-- `black --check .` passed.
-- `ruff format --check .` passed.
-- `ruff check .` passed.
-- `python -m compileall -q .` passed.
-- `python scripts/sync_llm_policy.py --check` passed.
-- `python scripts/check_deterministic_random.py` passed.
-- `pytest -q` passed with 16 tests.
-- `mypy .` passed in that snapshot. Historical typing debt was intentionally
-  quarantined with an explicit module list in `pyproject.toml` so future cleanup
-  PRs could remove those overrides one module at a time.
-
-Do not treat that snapshot as proof that repository-wide checks still pass
-today. Re-run current checks before relying on it; later lighting-tool and
-lighting-backend PRs have observed pre-existing strict mypy/stub issues in
-lighting and glyph modules such as `engine/glyphs.py` and
-`game/world/light_fov.py`. When a narrower command such as
-`python -m mypy --strict tools/lighting_fov_tool/tool_window.py` reports errors
-outside the edited file, record the exact upstream modules and keep the new code
-strict-clean.
-
-## Troubleshooting
-
-- If a check fails because dependencies are missing, reinstall with
-  `pip install -e ".[dev]"` from the repository root.
-- If GUI demos fail in a headless environment, treat that as an environment
-  limitation and verify non-GUI checks instead.
-- If deterministic-random checks fail, replace direct `random`, NumPy RNG,
-  `os.urandom`, or `uuid.uuid4` use in game logic with `GameRNG` or move the
-  code behind an explicitly approved non-game-logic boundary.
+Against game code at `ce8f06e`, Python 3.12.16 with the editable development install, pygame 2.6.1, CairoSVG, and offscreen Qt ran the full suite: **367 passed, one expected failure, one failed**. The failing test, `tests/test_magic_bf_max_steps.py::test_sandbox_runs_numba_core_within_cpu_budget`, expected `max_steps_exceeded` and received `sandbox_execution_failed`. The same failure occurred in the CI-style run with the window test excluded. These are local results; GitHub's surface workflow uses Python 3.11.

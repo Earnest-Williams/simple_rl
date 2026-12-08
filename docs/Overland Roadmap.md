@@ -1,5 +1,7 @@
 # Overland Roadmap
 
+The [regional generator reference](Overland%20Generation.md) describes output files. Persistent character-scale actors follow the separate [surface lifecycle contract](Surface%20Lifecycle%20Contract.md).
+
 ## Purpose
 
 This is the canonical planning document for `worldgen/overland`. It bridges the
@@ -23,7 +25,7 @@ simulation systems are downstream consumers, not part of this generator scope.
 | Overland artifacts | `overland_tiles.arrow`, `overland_hydrology.arrow`, `overland_features.arrow`, `overland_affordances.arrow`, `overland_transitions.arrow`, `overland_routes.arrow`, and `overland_metadata.json` are the current implemented contract. | Extend these artifacts narrowly or add sidecars only when a phase requires it. |
 | `flow_group` | The current regional profile emits a stable connected karst `flow_group` covering springs, sinking lakes, ponors, estavelles, channels, and karst windows. | Future profiles should preserve connected-system semantics as hydrology grows beyond the first regional profile. |
 | Connected hydrology | The current regional profile emits karst water systems with visible surface channels, hidden underground channels, and underground-connected ponor/estavelle/karst-window endpoints; it also emits ordinary perennial pond/lake water with stable surface inflow and outflow. | Later work can add richer drainage ranking, discharge, and seasonal network variation. |
-| Route segment state | Selected debug routes are emitted in `overland_routes.arrow`; `overland_metadata.json` now includes first-pass starting-region route segment state, endpoints, blockage reference, and actor-profile cost hints. **Option A and Option B complete**: road connection pathfinding merges settlement endpoints to routes, and runtime `OverlandMapMetadata` sidecar drives `movement_cost_for_actor`/`build_actor_cost_grid` (REPAIRED *= 0.75, BLOCKED=inf). `simulate_route_repair` + tests verified. |
+| Route segment state | Selected debug routes are emitted in `overland_routes.arrow`; `overland_metadata.json` now includes first-pass starting-region route segment state, endpoints, blockage reference, and actor-profile cost hints. **Option A and Option B complete**: road connection pathfinding merges settlement endpoints to routes, and runtime `OverlandMapMetadata` sidecar drives `movement_cost_for_actor`/`build_actor_cost_grid` (REPAIRED *= 0.75, BLOCKED=inf). `simulate_route_repair` is covered by route tests. | Extend evidence available to runtime survey actions. |
 | Cave payloads | Transition records now include cave type, hydrology context, seasonal state, flow group, underground connectivity, substrate, elevation band, nearby affordances, and handoff tags for cave-like transitions. | Future work can add richer evidence hooks and dungeon-specific tuning fields as needed. |
 | Evidence hooks | Terrain features and transitions can carry tags. | Historical, archaeological, ruin, repair, and prior-expedition evidence hooks are planned. |
 | Runtime sidecar | Integrated: `GameMap` conversion attaches the `OverlandMapMetadata` sidecar at runtime, driving movement profiles and **Option C (seasonal hydrology/traversability transitions)** dynamically. | Runtime-facing overland metadata is integrated. |
