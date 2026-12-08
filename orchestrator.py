@@ -16,12 +16,12 @@ import polars as pl
 from pydantic import BaseModel, ConfigDict, TypeAdapter, ValidationError
 from scipy.spatial import KDTree
 
+from auto.goap_engine import AgentAI
 from auto.simulation import (
     PASSIVE_HUNGER_PER_TURN,
     REST_HEALTH_REGEN,
     START_HEALTH,
     STARVATION_HEALTH_DAMAGE,
-    AgentAI,
     World,
     enemy_act,
 )

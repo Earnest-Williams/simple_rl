@@ -163,7 +163,7 @@ def process_backbone_graph(
     # do not mutate during processing.
     nodes_list = [node.copy() for node in backbone_data["nodes"]]
 
-    df = pl.DataFrame(nodes_list)
+    df = pl.DataFrame(nodes_list, infer_schema_length=None)
     for required_column in ("id", "parent_id", "x", "y", "children_ids", "depth_m"):
         if required_column not in df.columns:
             df = df.with_columns(pl.lit(None).alias(required_column))

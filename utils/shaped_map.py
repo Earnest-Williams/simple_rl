@@ -191,8 +191,9 @@ def shaped_dataframe_to_game_map(
     game_map = GameMap(width=width, height=height)
     game_map.tiles[:, :] = tile_id_grid
 
-    if "height" in df_columns:
-        height_vals = df.get_column("height").to_numpy()
+    floor_column = "floor_elevation" if "floor_elevation" in df_columns else "height"
+    if floor_column in df_columns:
+        height_vals = df.get_column(floor_column).to_numpy()
         height_vals = np.nan_to_num(height_vals, nan=default_height)
         height_grid = np.full(
             (height, width), default_height, dtype=np.int16, order="C"
@@ -202,7 +203,10 @@ def shaped_dataframe_to_game_map(
         game_map._scene_geometry_version += 1
 
     ceiling_grid = np.full((height, width), default_ceiling, dtype=np.int16, order="C")
-    if "ceiling_depth" in df_columns:
+    if "floor_elevation" in df_columns and "height" in df_columns:
+        clearance = df.get_column("height").to_numpy()
+        ceiling_grid[gy, gx] = height_grid[gy, gx] + np.rint(clearance).astype(np.int16)
+    elif "ceiling_depth" in df_columns:
         ceiling_vals = df.get_column("ceiling_depth").to_numpy()
         ceiling_vals = np.nan_to_num(ceiling_vals, nan=default_ceiling)
         ceiling_grid[gy, gx] = np.rint(ceiling_vals).astype(np.int16)
@@ -215,7 +219,7 @@ def shaped_dataframe_to_game_map(
     game_map.ceiling_map[:, :] = ceiling_grid
     game_map._scene_geometry_version += 1
 
-    if "height" not in df_columns and "floor_depth" in df_columns:
+    if floor_column not in df_columns and "floor_depth" in df_columns:
         depth_vals = df.get_column("floor_depth").to_numpy()
         depth_vals = np.nan_to_num(depth_vals, nan=default_floor_depth)
         depth_grid = np.full(

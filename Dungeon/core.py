@@ -32,7 +32,7 @@ ANGLE_CLAMP_SINGLE = (-40.0, 40.0)
 ANGLE_CLAMP_BRANCH = (-45.0, 45.0)
 BRANCH_ANGLE_OFFSET_RANGE = (30.0, 60.0)
 BRANCH_ANGLE_OFFSET_3WAY_RANGE = (20.0, 40.0)
-LOOPS_ENABLED = False
+LOOPS_ENABLED = True
 BRANCH_SEGMENT_CONVERGENCE_MIN = 6
 CONVERGENCE_R_MIN = 5.0
 CONVERGENCE_R_MAX = 20.0
@@ -55,6 +55,8 @@ CAVERN_TYPES = [
     "multi_circle",
     "noisy_ellipse",
     "noise_blob",
+    "pocket",
+    "pillar_hall",
 ]
 WEIGHT_ADJUST_PERCENT = 0.20
 LOW_PROB_ANGLE_THRESHOLD = 5.0
@@ -451,6 +453,7 @@ class CaveGenerator:
                                     self.steps.append(CaveStep(desc, step_vars))
                                 else:
                                     # Add node but mark it as non-growing (creates loop end)
+                                    new_node.linked_node_id = candidate.id
                                     new_node.can_grow = False
                                     desc = (
                                         "Adding loop node (loops on/no feature/"
@@ -614,7 +617,7 @@ class CaveGenerator:
                 )
             )
 
-    def grow(self):
+    def grow(self) -> None:
         """Main generation loop that grows the cave network."""
         if self._generation_complete:
             return
