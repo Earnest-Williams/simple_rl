@@ -407,3 +407,8 @@ This plan does not require:
 - Building a continent-scale travel UI.
 - Implementing full ecology, schedules, or economy before basic population.
 - Moving settlement generation out of its current producer role.
+
+
+## First-playable implementation boundary
+
+Movement-driven residency and cross-session journals now run in the finite regional expedition. The runtime keeps a fixed 3×3 neighborhood, masks inactive terrain and dehydrates eligible actors. Its checkpoint retains the full regional backing arrays and the same chunk-size configuration is required on reopen. The roadmap's unbounded streaming, configurable radii, independent population generation and catch-up simulation remain future work.

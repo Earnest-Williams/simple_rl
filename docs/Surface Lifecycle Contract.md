@@ -137,7 +137,7 @@ viewport as the immutable baseline.
 
 ## Recovery requirements before game-loop integration
 
-The review at `a5742eb` reproduced the three failures below. The recovery regressions now cover each case; the game loop still needs to wire the lifecycle into movement.
+The review at `a5742eb` reproduced the three failures below. The recovery regressions now cover each case; the first-playable game loop now invokes the lifecycle at player chunk boundaries.
 
 ### Failed hydration leaves an actor in both stores
 
@@ -209,3 +209,10 @@ The ledger and chunk journal both use `orjson` for deterministic JSON
 encoding and decoding. Their existing `.json` on-disk formats remain
 readable (the append-only identity log is additional), and the journal's
 `to_json()` method still returns text for callers that need that API.
+
+
+## First-playable integration
+
+Player movement owns a fixed one-chunk residency radius in each direction. The finite regional source stays immutable; inactive runtime terrain is masked and eligible surface actors live in journals rather than the live registry. Residency changes are transactional: failed arrival restores the old resident chunks, actor ownership and player position. Cave entry suspends the surface; cave exit restores the neighborhood.
+
+The versioned expedition checkpoint atomically saves the surface base, active coordinates, journal records, live actor state and cave maps together. It does not independently publish actor journals while saving the live registry. The fixed regional backing arrays and lack of an arrival population generator remain limitations. Physical power-loss behavior has not been tested.

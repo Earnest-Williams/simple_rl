@@ -119,7 +119,9 @@ def enter_cave_at(gs: GameState, x: int, y: int) -> bool:
     if getattr(gs, "overland_map_backup", None) is not None:
         return False
 
-    if len(gs.entity_registry.active_non_player_indices(gs.player_id)):
+    if gs.surface_runtime is None and len(
+        gs.entity_registry.active_non_player_indices(gs.player_id)
+    ):
         gs.add_message(
             "Cannot transition with other active actors yet.", (255, 100, 100)
         )
@@ -137,6 +139,13 @@ def enter_cave_at(gs: GameState, x: int, y: int) -> bool:
         gs.cave_maps[key] = new_map
     exit_point = new_map.vertical_transitions[0]
     spawn_x, spawn_y = int(exit_point["x"]), int(exit_point["y"])
+
+    if gs.surface_runtime is not None:
+        try:
+            gs.surface_runtime.update(gs, set())
+        except (ValueError, TypeError) as exc:
+            gs.add_message(f"Unable to suspend surface: {exc}")
+            return False
 
     gs.add_message(
         f"Cave entered: {cave_type}, {seasonal_state} flow group {flow_group}.",
@@ -230,6 +239,8 @@ def exit_cave(gs: GameState) -> bool:
     # Clear backups
     gs.overland_map_backup = None
     gs.overland_player_pos_backup = None
+    if gs.surface_runtime is not None:
+        gs.surface_runtime.follow_player(gs)
 
     gs.update_fov()
 

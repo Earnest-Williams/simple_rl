@@ -27,7 +27,7 @@ from game.game_state import GameState
 from game.items.registry import ItemRegistry
 from game.systems import movement_system
 from game.systems.death_system import handle_entity_death
-from game.world.game_map import GameMap, TILE_ID_FLOOR, TILE_ID_WALL, TILE_TYPES
+from game.world.game_map import TILE_ID_FLOOR, TILE_ID_WALL, TILE_TYPES, GameMap
 
 log = structlog.get_logger(__name__)
 
@@ -275,6 +275,7 @@ def _handle_player_move(dx: int, dy: int, gs: GameState, max_step: int) -> bool:
     is_walkable = gm.is_walkable(new_x, new_y)
     if getattr(gm, "overland_metadata", None) is not None:
         from game.systems.overland_movement import human_on_foot_can_enter
+
         is_walkable = human_on_foot_can_enter(gs, new_x, new_y)
 
     if not is_walkable:
@@ -520,7 +521,16 @@ def process_player_action(
             dx, dy = action.get("dx", 0), action.get("dy", 0)
             if dx != 0 or dy != 0:
                 # _handle_player_move now includes attack and fall checks
+                previous = gs.player_position
                 player_acted = _handle_player_move(dx, dy, gs, max_traversable_step)
+                if player_acted and gs.surface_runtime is not None:
+                    try:
+                        gs.surface_runtime.follow_player(gs)
+                    except (ValueError, TypeError) as exc:
+                        if previous is not None:
+                            gs.entity_registry.set_position(gs.player_id, previous)
+                        gs.add_message(f"Unable to load surface chunks: {exc}")
+                        return False
 
         case "wait":
             gs.add_message("You wait.", (128, 128, 128))
@@ -683,7 +693,10 @@ def process_player_action(
                     record_first_cave_survey,
                 )
 
-                if is_in_first_cave_context(gs) and not gs.expedition.discovery_recorded:
+                if (
+                    is_in_first_cave_context(gs)
+                    and not gs.expedition.discovery_recorded
+                ):
                     player_acted = record_first_cave_survey(gs)
                     surveyed = True
                 elif is_player_at_starting_port(gs):
@@ -784,7 +797,7 @@ def process_player_action(
     if player_acted:
         log.debug("Player action resulted in turn", action_type=action_type)
         # Optionally advance game time, trigger NPC turns etc. handled elsewhere (e.g., MainLoop after this returns True)
-        
+
         if hasattr(gs, "expedition") and gs.expedition:
             can_trigger_completion = action_type in {"wait", "survey"}
             if (
@@ -794,10 +807,14 @@ def process_player_action(
                 and not gs.expedition.loop_completed
             ):
                 from game.expedition.resolvers import is_player_at_starting_port
+
                 if is_player_at_starting_port(gs):
                     gs.expedition.returned_to_port = True
                     gs.expedition.loop_completed = True
-                    gs.add_message("Expedition complete: first cave surveyed and route back to port confirmed.", (0, 255, 0))
+                    gs.add_message(
+                        "Expedition complete: first cave surveyed and route back to port confirmed.",
+                        (0, 255, 0),
+                    )
     else:
         log.debug("Player action did not result in turn", action_type=action_type)
 
