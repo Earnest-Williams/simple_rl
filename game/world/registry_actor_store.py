@@ -157,6 +157,16 @@ class EntityRegistryActorStore:
     def spawn_actor(self, snapshot: dict[str, Any]) -> None:
         """Re-create the entity with its stable ID and saved state."""
         entity_id = int(snapshot[ACTOR_ID_KEY])
+        if self._registry.index_of_entity(entity_id) is not None:
+            raise ValueError(f"Actor {entity_id} already exists")
+        try:
+            self._restore_actor(snapshot, entity_id)
+        except Exception:
+            self._registry.release_entity(entity_id)
+            self._registry.rebuild_occupancy()
+            raise
+
+    def _restore_actor(self, snapshot: dict[str, Any], entity_id: int) -> None:
         status_effects = [
             dict(effect) if not isinstance(effect, dict) else effect
             for effect in snapshot.get("status_effects", [])

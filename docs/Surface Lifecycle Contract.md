@@ -137,8 +137,7 @@ viewport as the immutable baseline.
 
 ## Recovery requirements before game-loop integration
 
-The review at `a5742eb` reproduced the three failures below. Cover each
-with a regression before connecting the surface lifecycle to the game loop.
+The review at `a5742eb` reproduced the three failures below. The recovery regressions now cover each case; the game loop still needs to wire the lifecycle into movement.
 
 ### Failed hydration leaves an actor in both stores
 
@@ -184,14 +183,10 @@ hydration rejection with a saved snapshot as well.
 
 ### Power-loss durability remains unverified
 
-`SaveDiffJournal.write_atomic` fsyncs the temporary file and uses
-`os.replace`, with no parent-directory fsync after replacement. Whether
-the latest acknowledged write survives power loss depends on the target
-filesystem and remains unverified. Define the durability guarantee,
-synchronize the directory entry where required, and exercise an
-interrupted save on the supported filesystem before claiming power-loss
-recovery. Verify that recovery preserves actor history and does not
-treat the chunk as unvisited.
+Primary and backup writes now fsync the file and, on POSIX, the containing
+directory after atomic replacement. An interrupted replacement regression
+checks that the previous primary remains readable. Actual power-loss survival
+on a supported filesystem is not yet verified.
 
 ## Regression and quality gates
 

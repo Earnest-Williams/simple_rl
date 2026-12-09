@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from common.constants import Material
 from game.entities.components import Position
 from game.entities.registry import EntityRegistry
@@ -56,9 +58,25 @@ def test_production_registry_reuses_slots_across_dehydration() -> None:
     assert initial_index is not None
     manager = ChunkHydrationManager(store, chunk_size=16, can_occupy=lambda x, y: True)
     journal = SaveDiffJournal(0, 0)
+    wrong = SaveDiffJournal(1, 0)
+    with pytest.raises(ValueError, match="does not own"):
+        manager.dehydrate_chunk_entities(wrong, 0, 0)
+    assert registry.index_of_entity(actor_id) == initial_index
+    assert not wrong.entity_snapshots
     assert manager.dehydrate_chunk_entities(journal, 0, 0) == [actor_id]
     assert registry.index_of_entity(actor_id) is None
     assert journal.entity_snapshots["42"]["behavior"] == "forage"
+    with pytest.raises(ValueError, match="does not own"):
+        manager.hydrate_chunk_entities(journal, 1, 0)
+    saved = journal.entity_snapshots["42"]
+    broken = dict(saved, skills={"-999": {}})
+    journal.record_entity_snapshot("42", broken)
+    with pytest.raises(ValueError):
+        manager.hydrate_chunk_entities(journal, 0, 0)
+    assert registry.index_of_entity(actor_id) is None
+    assert registry.get_blocking_entity_at(3, 4) is None
+    assert journal.has_entity_snapshot("42")
+    journal.record_entity_snapshot("42", saved)
     assert manager.hydrate_chunk_entities(journal, 0, 0) == [actor_id]
     assert registry.index_of_entity(actor_id) == initial_index
     assert store.snapshot_actor(actor_id)["traversal"] == int(

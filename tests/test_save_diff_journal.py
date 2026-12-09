@@ -233,11 +233,14 @@ def test_save_diff_atomic_replacement() -> None:
         }
 
 
-def test_save_diff_journal_total_corruption_falls_back_to_base() -> None:
-    """If both primary and .bak fail, loading yields the base chunk."""
+def test_save_diff_journal_total_corruption_blocks_population() -> None:
+    """If both primary and .bak fail, do not overwrite world history."""
     with _temp_save_dir() as saves:
         journal = _journal()
         journal.record_tile_mutation(1, 1, TILE_ID_FLOOR)
+        journal.record_population_birth("dead-deer", 42)
+        journal.mark_population_death("dead-deer")
+        journal.mark_population_initialized()
         journal.write_atomic(saves)
         journal.record_tile_mutation(2, 2, TILE_ID_WALL)
         journal.write_atomic(saves)
@@ -245,12 +248,13 @@ def test_save_diff_journal_total_corruption_falls_back_to_base() -> None:
         backup = Path(saves) / "chunk_3_-2_0.json.bak"
         primary.write_text("not json at all", encoding="utf-8")
         backup.write_text("[also, not] json", encoding="utf-8")
-        # Both corrupt: the engine regenerates the base chunk (empty
-        # journal) instead of crash-looping on unreadable saves.
         assert SaveDiffJournal.load(saves, 3, -2, 0) is None
-        fresh = SaveDiffJournal.load_or_create(saves, 3, -2, 0)
-        assert fresh.is_empty
-        assert fresh.tile_mutations == {}
+        with pytest.raises(ValueError, match="No recoverable journal"):
+            SaveDiffJournal.load_or_create(saves, 3, -2, 0)
+        with pytest.raises(ValueError, match="No recoverable journal"):
+            SaveDiffJournal(3, -2, 0).write_atomic(saves)
+        assert primary.read_text() == "not json at all"
+        assert backup.read_text() == "[also, not] json"
 
 
 def test_save_diff_compaction() -> None:
@@ -341,3 +345,30 @@ def test_save_diff_journal_rejects_bad_documents() -> None:
         )
     # The chunk_id helper and journal filenames stay in sync.
     assert SaveDiffJournal.journal_filename(3, -2, 0) == f"{chunk_id(3, -2, 0)}.json"
+
+
+def test_interrupted_primary_replace_preserves_history(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import os
+
+    journal = SaveDiffJournal(0, 0)
+    journal.record_population_birth("deer", 42)
+    journal.mark_population_death("deer")
+    journal.mark_population_initialized()
+    primary = journal.write_atomic(tmp_path)
+    original_replace = os.replace
+
+    def interrupt(source: str | os.PathLike[str], dest: str | os.PathLike[str]) -> None:
+        if Path(dest) == primary:
+            raise OSError("simulated interrupted primary replacement")
+        original_replace(source, dest)
+
+    monkeypatch.setattr(os, "replace", interrupt)
+    journal.record_tile_mutation(1, 1, TILE_ID_FLOOR)
+    with pytest.raises(OSError, match="simulated interrupted"):
+        journal.write_atomic(tmp_path)
+    recovered = SaveDiffJournal.load_or_create(tmp_path, 0, 0)
+    assert recovered.population_initialized
+    assert "deer" in recovered.population_deaths
+    assert not recovered.tile_mutations

@@ -4,7 +4,7 @@ The playable milestone is a round trip from the ruined harbor to the first cave.
 
 | Area | Implemented today | Where to follow the work |
 | --- | --- | --- |
-| Expedition | Seeded port, survey, visible route, blockage repair, cave entry and exit, discovery and completion. The interior uses a single test room. | [Play the expedition](First%20Playable%20Expedition%20Loop.md) |
+| Expedition | Seeded port, survey, visible route, blockage repair, cave entry and exit, discovery and completion. Cave entry generates a deterministic interior in memory and preserves the map on revisits in the same game session. | [Play the expedition](First%20Playable%20Expedition%20Loop.md) |
 | Overland and settlements | Regional terrain and hydrology, seasonal traversal, route states, transition metadata and a settlement merge. Generation and inspection also work independently of gameplay. | [Artifact and API reference](Overland%20Generation.md) · [Roadmap](Overland%20Roadmap.md) |
 | Surface chunks | Coordinate transforms, stitched materialization, semantic overlays, chunk journals, persistent actor identity, hydration and behavior. Dynamic simulation radius, catch-up, and faction knowledge are later phases. | [Lifecycle and recovery requirements](Surface%20Lifecycle%20Contract.md) · [Phase plan](Surface%20Map%20Plan.md) |
 | Cave generation | Graph, processing and shaping stages produce maps for Arrow playback or simulation. | [Dungeon pipeline](../Dungeon/README.md) · [Runbook](Runbook.md) |
@@ -15,6 +15,6 @@ The playable milestone is a round trip from the ruined harbor to the first cave.
 
 ## Before wiring surface chunks into play
 
-An interrupted actor restore can leave both a live entity and a journal snapshot. An unreadable initialized journal can be mistaken for a first visit. Passing the wrong chunk's journal can strand an actor. The [recovery contract](Surface%20Lifecycle%20Contract.md#recovery-requirements-before-game-loop-integration) specifies the regression for each failure and the separate open question about power-loss durability.
+The recovery regressions cover interrupted actor restore, unreadable initialized journals, and journal ownership. Movement-driven chunk loading and physical power-loss testing remain outstanding.
 
 Update this page when the runtime boundary moves. Use [Testing](Testing.md) for the scope of automated checks.
