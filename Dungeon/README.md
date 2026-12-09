@@ -62,7 +62,7 @@ Use W, A, S, or D followed by Enter to move. Type Q to quit. Use `--mode gui` fo
 
 `--max-nodes` caps the number of points in the branching cave graph. A branch can stop growing before the cap. Node count, chamber count, floor area, and map dimensions measure different things. A one-node run with seed 5 produced an entrance pocket whose exported tiles fit in a **5 × 5 bounding box**. A 400-node cap across four measured seeds produced **60,596–88,719 walkable tiles**. Individual pillar halls can extend 48–84 metres along their long axis.
 
-When two branches converge, the generator records their link and the shaper carves a shortcut. Each chamber gets one footprint with a passage to each outgoing branch. A repair can excavate rock around a cliff or closed door. An unbroken protected barrier can still divide the cave. In new exports, `floor_elevation` governs the player's step and `height` describes overhead clearance. The first expedition cave currently uses a test room. Use Arrow playback to explore generated caves.
+When two branches converge, the generator records their link and the shaper carves a shortcut. Each chamber gets one footprint with a passage to each outgoing branch. A repair can excavate rock around a cliff or closed door. An unbroken protected barrier can still divide the cave. In new exports, `floor_elevation` governs the player's step and `height` describes overhead clearance. The first expedition cave uses the same generation pipeline in memory. Arrow playback remains available for independent exploration and benchmarking.
 
 ### Benchmarking
 

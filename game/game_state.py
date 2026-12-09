@@ -114,6 +114,9 @@ class GameState:
                 "GameState requires a valid player_start_pos tuple (x, y)."
             )
 
+        self.cave_maps: dict[tuple[int, int], GameMap] = {}
+        self.overland_map_backup: GameMap | None = None
+        self.overland_player_pos_backup: Position | None = None
         self.game_map: GameMap = existing_map
         self._map_width: int = existing_map.width
         self._map_height: int = existing_map.height
@@ -513,7 +516,9 @@ class GameState:
         if self._is_first_playable_overland_survival_override_active():
             self.fov_radius = self.base_fov_radius
             with contextlib.suppress(IndexError, AttributeError):
-                self.light_sources[self.player_light_index].radius = self.base_fov_radius
+                self.light_sources[self.player_light_index].radius = (
+                    self.base_fov_radius
+                )
             return
         if self.player_max_fuel <= 0:
             return

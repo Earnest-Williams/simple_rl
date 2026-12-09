@@ -12,7 +12,7 @@ The expedition starts at the ruined harbor on a generated regional map. From the
 | Leave the cave | `enter` | X | Stand on the interior exit at the arrival tile. The game restores the overland map and position. |
 | Finish at the harbor | `wait` or `survey` | Period or V | The completion message confirms the cave survey and return route. |
 
-The surface in this slice is fully visible. Normal lighting and survival resume underground. The cave is a 20 × 20 map with a test room and a return transition. The larger procedural dungeon generator runs separately.
+The surface in this slice is fully visible. Normal lighting and survival resume underground. The cave is generated on first entry using the canonical cave pipeline, seeded by world seed and entrance coordinates. The map, ground items, and exploration state survive revisits within the game session. Cross-session save/load, multiple entrances to a shared system, and non-player actor transitions are not implemented yet.
 
 ## Where the behavior lives
 

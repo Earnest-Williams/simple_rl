@@ -1340,6 +1340,8 @@ def generate_shaped_cave(  # Added rng parameter
     rng: GameRNG,
     ca_iterations: int = CA_ITERATIONS,
     transition_payload: dict[str, Any] | None = None,
+    *,
+    save_debug_images: bool = True,
 ) -> pl.DataFrame | None:
     """Orchestrates the cave shaping process using augmented node data."""
     # Removed global debug dump variables
@@ -1429,7 +1431,6 @@ def generate_shaped_cave(  # Added rng parameter
     # Removed NPY dump call for post-CA state
 
     # Optionally save debug images (keep this for development)
-    save_debug_images = True
     if save_debug_images:
         print("\n--- Stage: Saving Debug Images ---")
         # Fallback removed
