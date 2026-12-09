@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from tempfile import TemporaryFile
 from typing import TYPE_CHECKING, Final
 
 import numpy as np
@@ -41,19 +42,45 @@ class SurfaceChunkRuntime:
             raise ValueError("chunk size must be positive")
         self.game_map = game_map
         self.chunk_size = chunk_size
-        self.base_tiles = game_map.tiles.copy()
+        # The generated harbor region is immutable. Keep its baseline on
+        # disk so the live map does not require a second region-sized copy.
+        self._baseline_file = TemporaryFile()
+        self._baseline: dict[str, np.memmap] = {}
+        self.store_baseline("tiles", game_map.tiles)
         metadata = game_map.overland_metadata
-        self.base_semantics: dict[str, np.ndarray] = (
-            {
-                key: getattr(metadata, field).copy()
-                for key, field in SEMANTIC_FIELDS.items()
-            }
-            if metadata is not None
-            else {}
-        )
+        if metadata is not None:
+            for key, field in SEMANTIC_FIELDS.items():
+                self.store_baseline(key, getattr(metadata, field))
+        self.radius = 1
+        self._turn_seconds = 0.0
+        self._sample_count = 0
         self.revision = 0
         self.active: set[ChunkCoord] = set()
         self.journals: dict[ChunkCoord, SaveDiffJournal] = {}
+
+    def store_baseline(self, key: str, values: np.ndarray) -> None:
+        if key in self._baseline:
+            self._baseline[key][:] = values
+            return
+        offset = self._baseline_file.seek(0, 2)
+        self._baseline_file.truncate(offset + values.nbytes)
+        mapped = np.memmap(
+            self._baseline_file,
+            dtype=values.dtype,
+            mode="r+",
+            offset=offset,
+            shape=values.shape,
+        )
+        mapped[:] = values
+        self._baseline[key] = mapped
+
+    @property
+    def base_tiles(self) -> np.ndarray:
+        return self._baseline["tiles"]
+
+    @property
+    def base_semantics(self) -> dict[str, np.ndarray]:
+        return {key: values for key, values in self._baseline.items() if key != "tiles"}
 
     def _slice(self, chunk: ChunkCoord) -> tuple[slice, slice]:
         size = self.chunk_size
@@ -66,11 +93,47 @@ class SurfaceChunkRuntime:
         center = chunk_coordinates(x, y, chunk_size=self.chunk_size)
         return {
             ChunkCoord(cx, cy, 0)
-            for cy in range(center.cy - 1, center.cy + 2)
-            for cx in range(center.cx - 1, center.cx + 2)
+            for cy in range(center.cy - self.radius, center.cy + self.radius + 1)
+            for cx in range(center.cx - self.radius, center.cx + self.radius + 1)
             if 0 <= cx * self.chunk_size < self.game_map.width
             and 0 <= cy * self.chunk_size < self.game_map.height
         }
+
+    def record_turn_duration(self, gs: GameState, seconds: float) -> None:
+        """Adjust the residency radius after a window of surface turns."""
+        if gs.game_map is not self.game_map or not self.active:
+            return
+        self._turn_seconds += seconds
+        self._sample_count += 1
+        if self._sample_count < 32:
+            return
+        average = self._turn_seconds / self._sample_count
+        self._turn_seconds = 0.0
+        self._sample_count = 0
+        step = 1 if average < 0.010 else -1 if average > 0.025 else 0
+        radius = min(4, max(1, self.radius + step))
+        pos = gs.player_position
+        if pos is None or radius == self.radius:
+            return
+        previous = self.radius
+        self.radius = radius
+        desired = self.desired(pos.x, pos.y)
+        # Delay contraction around actors. Visibility, hearing and active
+        # interactions can all reach beyond the proposed smaller window.
+        store = EntityRegistryActorStore(gs.entity_registry)
+        for coord in self.active - desired:
+            rows, cols = self._slice(coord)
+            if store.active_actor_ids_in_rect(
+                cols.start, rows.start, cols.stop, rows.stop
+            ):
+                self.radius = previous
+                return
+        try:
+            self.update(gs, desired)
+        except (ValueError, TypeError):
+            self.radius = previous
+            return
+        gs.update_fov()
 
     def _journal(self, coord: ChunkCoord) -> SaveDiffJournal:
         if coord not in self.journals:

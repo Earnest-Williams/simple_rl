@@ -151,3 +151,18 @@ def test_boundary_failure_restores_old_authority() -> None:
     assert not runtime.journals[west].has_entity_snapshot(str(actor_id))
     assert (game_map.tiles == old_tiles).all()
     assert runtime.journals[east].tile_mutations[(12, 1)] == 99999
+
+
+def test_turn_cost_expands_and_contracts_residency() -> None:
+    gs = _surface_state()
+    runtime = gs.surface_runtime
+    assert runtime is not None
+    original = runtime.active.copy()
+    for _ in range(32):
+        runtime.record_turn_duration(gs, 0.005)
+    assert runtime.radius == 2
+    assert original < runtime.active
+    for _ in range(32):
+        runtime.record_turn_duration(gs, 0.030)
+    assert runtime.radius == 1
+    assert runtime.active == original

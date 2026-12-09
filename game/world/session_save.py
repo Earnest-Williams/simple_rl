@@ -102,6 +102,7 @@ def save_expedition(gs: GameState, path: Path) -> None:
         runtime.capture_active()
         surface_state = {
             "chunk_size": runtime.chunk_size,
+            "radius": runtime.radius,
             "base_tiles": _encode_array(runtime.base_tiles),
             "base_semantics": {
                 key: _encode_array(values)
@@ -176,6 +177,9 @@ def restore_expedition(gs: GameState, path: Path) -> None:
         runtime = gs.surface_runtime
         if runtime is None or runtime.chunk_size != runtime_state["chunk_size"]:
             raise ValueError("Surface checkpoint chunk size mismatch")
+        runtime.radius = int(runtime_state.get("radius", 1))
+        if not 1 <= runtime.radius <= 4:
+            raise ValueError("Invalid surface residency radius")
         runtime.active = {ChunkCoord(*coord) for coord in runtime_state["active"]}
         _restore_array(runtime_state["base_tiles"], runtime.base_tiles)
         for key, values in runtime.base_semantics.items():

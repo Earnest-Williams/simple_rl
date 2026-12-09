@@ -2,6 +2,7 @@
 # Added typing imports
 from __future__ import annotations
 
+from time import perf_counter
 from typing import TYPE_CHECKING, Any, Self
 
 import numpy as np
@@ -126,7 +127,10 @@ class MainLoop:
 
         if player_acted:
             log.debug("Player action resulted in turn", action_type=action.get("type"))
+            started = perf_counter()
             gs.advance_turn()
+            if runtime is not None:
+                runtime.record_turn_duration(gs, perf_counter() - started)
             save_file = getattr(gs, "expedition_save_file", None)
             if save_file is not None and (
                 action.get("type") in {"enter", "survey", "repair"}
