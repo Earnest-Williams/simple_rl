@@ -16,12 +16,12 @@ import numpy as np
 import polars as pl
 
 from game.entities.components import Position
+from game.world.exterior_regions import ExteriorRegions
 from game.world.game_map import TILE_ID_FLOOR, TILE_ID_WALL, GameMap
 from game.world.overland_traversal import human_on_foot_can_enter_map
 from game.world.save_diff_journal import SaveDiffJournal
 from game.world.surface_chunks import ChunkCoord
 from game.world.surface_materializer import (
-    InMemoryPromiseSource,
     SurfaceMaterializer,
     ensure_surface_metadata,
 )
@@ -166,7 +166,7 @@ class SurfacePages:
         else:
             size = rt.chunk_size
             source = SurfaceMaterializer(
-                InMemoryPromiseSource(chunk_size=size),
+                ExteriorRegions(gs.rng_instance.initial_seed, size),
                 world_seed=gs.rng_instance.initial_seed,
                 chunk_size=size,
             )
