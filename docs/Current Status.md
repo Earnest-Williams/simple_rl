@@ -1,6 +1,6 @@
 # Current implementation status
 
-The playable milestone is a round trip from the ruined harbor to the first cave. Regional terrain, objectives, repair, and the return condition run through normal actions. Persistent character-scale chunks have real-registry coverage; player movement now drives the fixed-radius residency window in first-playable mode.
+The playable milestone is a round trip from the ruined harbor to the first cave. Regional terrain, objectives, repair, and the return condition run through normal actions. Persistent character-scale chunks have real-registry coverage; player movement now drives the adaptive residency window in first-playable mode.
 
 | Area | Implemented today | Where to follow the work |
 | --- | --- | --- |
@@ -15,6 +15,6 @@ The playable milestone is a round trip from the ruined harbor to the first cave.
 
 ## Remaining surface work
 
-The recovery regressions cover interrupted actor restore, unreadable initialized journals, and journal ownership. The first-playable runtime checkpoints terrain, actor journals and cave state together. Infinite-region materialization, dynamic radii, automatic population and physical power-loss testing remain outstanding.
+The recovery regressions cover interrupted actor restore, unreadable initialized journals, and journal ownership. The first-playable runtime checkpoints terrain, actor journals and cave state together. Travel crosses region boundaries using deterministic surface pages. Automatic population, simulation across page seams and physical power-loss testing remain outstanding.
 
 Update this page when the runtime boundary moves. Use [Testing](Testing.md) for the scope of automated checks.

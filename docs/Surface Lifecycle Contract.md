@@ -213,6 +213,8 @@ readable (the append-only identity log is additional), and the journal's
 
 ## First-playable integration
 
-Player movement owns a fixed one-chunk residency radius in each direction. The finite regional source stays immutable; inactive runtime terrain is masked and eligible surface actors live in journals rather than the live registry. Residency changes are transactional: failed arrival restores the old resident chunks, actor ownership and player position. Cave entry suspends the surface; cave exit restores the neighborhood.
+Crossing a regional edge loads the neighboring surface page. Page coordinates extend in all four directions. The engine materializes new terrain from the world seed and global chunk coordinates, keeps a region-sized local simulation window, and archives departing pages. Within each page, the active chunk radius adapts to turn time. Actor and terrain changes are restored on return. Exterior pages currently use the base terrain generator without regional settlement or population promises.
+
+Keep the checkpoint and its adjacent `.pages` directory together when copying a save. The checkpoint indexes immutable page files by SHA-256. Unchanged pages are reused, and a missing or damaged referenced page produces a load error.
 
 The versioned expedition checkpoint atomically saves the surface base, active coordinates, journal records, live actor state and cave maps together. It does not independently publish actor journals while saving the live registry. The fixed regional backing arrays and lack of an arrival population generator remain limitations. Physical power-loss behavior has not been tested.

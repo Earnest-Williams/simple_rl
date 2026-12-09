@@ -244,6 +244,9 @@ def _handle_player_move(dx: int, dy: int, gs: GameState, max_step: int) -> bool:
 
     # 1. Check Map Bounds
     if not gm.in_bounds(new_x, new_y):
+        runtime = gs.surface_runtime
+        if runtime is not None and runtime.game_map is gm:
+            return runtime.pages.cross(gs, runtime, new_x, new_y, max_step)
         log.debug("Map bounds check FAILED")
         return False
 

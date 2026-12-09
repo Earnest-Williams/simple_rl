@@ -411,4 +411,6 @@ This plan does not require:
 
 ## First-playable implementation boundary
 
-Movement-driven residency and cross-session journals now run in the finite regional expedition. The runtime keeps a fixed 3×3 neighborhood, masks inactive terrain and dehydrates eligible actors. Its checkpoint retains the full regional backing arrays and the same chunk-size configuration is required on reopen. The roadmap's unbounded streaming, configurable radii, independent population generation and catch-up simulation remain future work.
+Crossing a regional edge loads the neighboring surface page. Page coordinates extend in all four directions. The engine materializes new terrain from the world seed and global chunk coordinates, keeps a region-sized local simulation window, and archives departing pages. Within each page, the active chunk radius adapts to turn time. Actor and terrain changes are restored on return. Exterior pages currently use the base terrain generator without regional settlement or population promises.
+
+Keep the checkpoint and its adjacent `.pages` directory together when copying a save. The checkpoint indexes immutable page files by SHA-256. Unchanged pages are reused, and a missing or damaged referenced page produces a load error.

@@ -166,3 +166,45 @@ def test_turn_cost_expands_and_contracts_residency() -> None:
         runtime.record_turn_duration(gs, 0.030)
     assert runtime.radius == 1
     assert runtime.active == original
+
+
+def test_cross_negative_world_edge_save_and_return(tmp_path: Path) -> None:
+    gs = _surface_state()
+    rt = gs.surface_runtime
+    assert rt is not None
+    gs.entity_registry.set_position(gs.player_id, Position(0, 3))
+    rt.follow_player(gs)
+    gs.game_map.height_map[3, 0] = 1
+    assert process_player_action({"type": "move", "dx": -1, "dy": 0}, gs, 1)
+    assert gs.surface_runtime.pages.current == (-1, 0)
+    assert gs.player_position == Position(31, 3)
+    path = tmp_path / "outside.json"
+    save_expedition(gs, path)
+    gs = _surface_state()
+    restore_expedition(gs, path)
+    assert gs.surface_runtime.pages.current == (-1, 0)
+    assert process_player_action({"type": "move", "dx": 1, "dy": 0}, gs, 1)
+    assert gs.surface_runtime.pages.current == (0, 0)
+    assert gs.player_position == Position(0, 3)
+    assert gs.game_map.height_map[3, 0] == 1
+
+
+def test_stream_positive_diagonal_and_reject_corrupt_return(tmp_path: Path) -> None:
+    import pytest
+
+    gs = _surface_state()
+    rt = gs.surface_runtime
+    assert rt is not None
+    gs.entity_registry.set_position(gs.player_id, Position(31, 15))
+    rt.follow_player(gs)
+    assert process_player_action({"type": "move", "dx": 1, "dy": 1}, gs, 1)
+    assert gs.player_position == Position(0, 0)
+    assert gs.surface_runtime.pages.current == (1, 1)
+    path = tmp_path / "outside.json"
+    save_expedition(gs, path)
+    page = next((tmp_path / "outside.json.pages").iterdir())
+    page.write_bytes(b"damaged")
+    with pytest.raises(ValueError, match="Corrupt archived surface page"):
+        process_player_action({"type": "move", "dx": -1, "dy": -1}, gs, 1)
+    assert gs.player_position == Position(0, 0)
+    assert gs.surface_runtime.pages.current == (1, 1)

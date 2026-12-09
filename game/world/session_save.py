@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path
 from typing import Any, Final
 
@@ -103,6 +103,8 @@ def save_expedition(gs: GameState, path: Path) -> None:
         surface_state = {
             "chunk_size": runtime.chunk_size,
             "radius": runtime.radius,
+            "page": runtime.pages.current,
+            "page_index": runtime.pages.checkpoint(path),
             "base_tiles": _encode_array(runtime.base_tiles),
             "base_semantics": {
                 key: _encode_array(values)
@@ -180,6 +182,17 @@ def restore_expedition(gs: GameState, path: Path) -> None:
         runtime.radius = int(runtime_state.get("radius", 1))
         if not 1 <= runtime.radius <= 4:
             raise ValueError("Invalid surface residency radius")
+        runtime.pages.current = tuple(runtime_state.get("page", (0, 0)))
+        for coord, data in runtime_state.get("archives", []):
+            runtime.pages.record(tuple(coord), data)
+        for coord, digest in runtime_state.get("page_index", []):
+            runtime.pages.attach(path, tuple(coord), digest)
+        if runtime.pages.current != (0, 0):
+            metadata.transitions.clear()
+            metadata.affordances.clear()
+            metadata.evidence_tags.clear()
+            metadata = replace(metadata, surface_flags_grid=None)
+            surface.overland_metadata = metadata
         runtime.active = {ChunkCoord(*coord) for coord in runtime_state["active"]}
         _restore_array(runtime_state["base_tiles"], runtime.base_tiles)
         for key, values in runtime.base_semantics.items():

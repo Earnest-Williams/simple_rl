@@ -13,6 +13,7 @@ from game.world.registry_actor_store import EntityRegistryActorStore
 from game.world.save_diff_journal import SaveDiffJournal
 from game.world.surface_chunks import DEFAULT_CHUNK_SIZE, ChunkCoord, chunk_coordinates
 from game.world.surface_context import SurfaceContext
+from game.world.surface_pages import SurfacePages
 
 if TYPE_CHECKING:
     from game.game_state import GameState
@@ -52,6 +53,7 @@ class SurfaceChunkRuntime:
             for key, field in SEMANTIC_FIELDS.items():
                 self.store_baseline(key, getattr(metadata, field))
         self.radius = 1
+        self.pages = SurfacePages()
         self._turn_seconds = 0.0
         self._sample_count = 0
         self.revision = 0
