@@ -120,6 +120,8 @@ class GameState:
         self.expedition: ExpeditionState | None = None
         self.expedition_save_file: Path | None = None
         self.surface_runtime: SurfaceChunkRuntime | None = None
+        self.surface_view_origin = (0, 0)
+        self.surface_view_source: GameState | None = None
         self.cave_maps: dict[tuple[int, int], GameMap] = {}
         self.overland_map_backup: GameMap | None = None
         self.overland_player_pos_backup: Position | None = None
@@ -880,6 +882,42 @@ class GameState:
         # Recalculate FOV so perception and rendering use up-to-date visibility
         self.update_fov()
         self.update_perception_fields(include_player_scent=True)
+
+        runtime = self.surface_runtime
+        if (
+            runtime is not None
+            and runtime.game_map is self.game_map
+            and player_pos is not None
+        ):
+            from game.world.registry_actor_store import EntityRegistryActorStore
+            from game.world.surface_context import SurfaceContext
+            from game.world.surface_population import run_surface_turn
+            from game.world.surface_window import SurfaceWindow
+
+            radius = max(
+                1, min(runtime.chunk_size * runtime.radius, max(1, self.fov_radius))
+            )
+            x, y = player_pos
+            if (
+                x < radius
+                or y < radius
+                or x + radius >= self.game_map.width
+                or y + radius >= self.game_map.height
+            ):
+                SurfaceWindow(
+                    self,
+                    runtime,
+                    x - radius,
+                    y - radius,
+                    2 * radius + 1,
+                    2 * radius + 1,
+                ).step(self)
+            else:
+                run_surface_turn(
+                    EntityRegistryActorStore(self.entity_registry),
+                    SurfaceContext(self.game_map),
+                    self.turn_count,
+                )
 
         self.community_manager.step()
 

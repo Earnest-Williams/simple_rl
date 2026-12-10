@@ -208,3 +208,96 @@ def test_stream_positive_diagonal_and_reject_corrupt_return(tmp_path: Path) -> N
         process_player_action({"type": "move", "dx": -1, "dy": -1}, gs, 1)
     assert gs.player_position == Position(0, 0)
     assert gs.surface_runtime.pages.current == (1, 1)
+
+
+def test_neighbor_visible_and_actor_steps_across_page(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    from game.world.surface_window import SurfaceWindow
+
+    gs = _surface_state()
+    rt = gs.surface_runtime
+    assert rt is not None
+    gs.entity_registry.set_position(gs.player_id, Position(0, 3))
+    rt.follow_player(gs)
+    west = rt.pages.preview(gs, (-1, 0), rt)
+    west.base_tiles[4, 31] = TILE_ID_FLOOR
+    west.game_map.tiles[4, 31] = TILE_ID_FLOOR
+    actor = 0x80000042
+    EntityRegistryActorStore(gs.entity_registry).spawn_actor(
+        dict(
+            actor_id=actor,
+            x=0,
+            y=4,
+            name="guard",
+            glyph=65,
+            color_fg_r=1,
+            color_fg_g=2,
+            color_fg_b=3,
+            blocks_movement=True,
+            hp=5,
+            max_hp=8,
+            template_id="guard",
+            behavior="anchor_leash",
+            home_x=-1,
+            home_y=4,
+            leash_radius=0,
+        )
+    )
+    import pytest
+
+    from tools.play_game import print_viewport
+
+    with monkeypatch.context() as patch:
+
+        def fail_write(updates: dict) -> None:
+            raise OSError("disk full")
+
+        patch.setattr(rt.pages, "record_actor_pages", fail_write)
+        with pytest.raises(OSError, match="disk full"):
+            gs.advance_turn()
+    assert gs.entity_registry.get_position(actor) == Position(0, 4)
+    assert not any(j.has_entity_snapshot(str(actor)) for j in west.journals.values())
+    gs.advance_turn()
+    assert gs.entity_registry.get_position(actor) is None
+    view = SurfaceWindow(gs, rt, -3, 0, 7, 7)
+    assert view.gs.entity_registry.get_position(actor) == Position(2, 4)
+    assert view.gs.player_position == Position(3, 3)
+    assert view.gs.game_map.visible[4, 2]
+    print_viewport(gs, radius_x=3, radius_y=3)
+    assert "A" in capsys.readouterr().out
+    save_expedition(gs, tmp_path / "world")
+    fresh = _surface_state()
+    restore_expedition(fresh, tmp_path / "world")
+    assert fresh.surface_runtime is not None
+    view = SurfaceWindow(fresh, fresh.surface_runtime, -3, 0, 7, 7)
+    assert view.gs.entity_registry.get_position(actor) == Position(2, 4)
+    # The resident now returns toward a home tile on the player's page.
+    west = fresh.surface_runtime.pages.preview(fresh, (-1, 0), fresh.surface_runtime)
+    journal = next(
+        j for j in west.journals.values() if j.has_entity_snapshot(str(actor))
+    )
+    snapshot = journal.entity_snapshots[str(actor)]
+    snapshot["home_x"] = 32
+    journal.record_entity_snapshot(str(actor), snapshot)
+    fresh.advance_turn()
+    assert fresh.entity_registry.get_position(actor) == Position(0, 4)
+    assert not journal.has_entity_snapshot(str(actor))
+
+
+def test_page_seam_respects_opaque_wall() -> None:
+    from game.world.surface_window import SurfaceWindow
+
+    gs = _surface_state()
+    rt = gs.surface_runtime
+    assert rt is not None
+    gs.entity_registry.set_position(gs.player_id, Position(1, 3))
+    rt.follow_player(gs)
+    west = rt.pages.preview(gs, (-1, 0), rt)
+    west.game_map.tiles[3, 31] = TILE_ID_FLOOR
+    gs.game_map.tiles[:, 0] = TILE_ID_WALL
+    view = SurfaceWindow(gs, rt, -3, 0, 7, 7)
+    assert not view.gs.game_map.visible[3, 2]
+    gs.game_map.tiles[3, 0] = TILE_ID_FLOOR
+    view = SurfaceWindow(gs, rt, -3, 0, 7, 7)
+    assert view.gs.game_map.visible[3, 2]

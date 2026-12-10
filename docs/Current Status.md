@@ -15,6 +15,6 @@ The playable milestone is a round trip from the ruined harbor to the first cave.
 
 ## Remaining surface work
 
-The recovery regressions cover interrupted actor restore, unreadable initialized journals, and journal ownership. The first-playable runtime checkpoints terrain, actor journals and cave state together. Travel crosses region boundaries using deterministic surface pages. Automatic population, simulation across page seams and physical power-loss testing remain outstanding.
+The recovery regressions cover interrupted actor restore, unreadable initialized journals, and journal ownership. The first-playable runtime checkpoints terrain, actor journals and cave state together. Travel crosses region boundaries using deterministic surface pages. CLI and graphical surface views include neighboring pages. Nearby surface residents run their behaviors across page boundaries and retain stable identities when they cross. Automatic population and physical power-loss testing remain outstanding.
 
 Update this page when the runtime boundary moves. Use [Testing](Testing.md) for the scope of automated checks.

@@ -34,6 +34,7 @@ if TYPE_CHECKING:
 class SurfacePages:
     def __init__(self) -> None:
         self.current = (0, 0)
+        self._previews: dict[tuple[int, int], SurfaceChunkRuntime] = {}
         self.directory = TemporaryDirectory()
         self.coords: set[tuple[int, int]] = set()
         self.saved: dict[tuple[int, int], tuple[str, Path]] = {}
@@ -50,6 +51,26 @@ class SurfacePages:
         temp.replace(dest)
         self.coords.add(coord)
         self.saved.pop(coord, None)
+        self._previews.pop(coord, None)
+
+    def record_actor_pages(self, updates: dict[tuple[int, int], bytes]) -> None:
+        """Publish all sides of a resident actor transfer after every write succeeds."""
+        pending = {}
+        try:
+            for coord, data in updates.items():
+                with NamedTemporaryFile(dir=self.directory.name, delete=False) as tmp:
+                    pending[coord] = (hashlib.sha256(data).hexdigest(), Path(tmp.name))
+                    tmp.write(data)
+        except Exception:
+            for _, path in pending.values():
+                path.unlink(missing_ok=True)
+            raise
+        for coord, entry in pending.items():
+            previous = self.saved.get(coord)
+            self.saved[coord] = entry
+            self.coords.add(coord)
+            if previous and previous[1].parent == Path(self.directory.name):
+                previous[1].unlink(missing_ok=True)
 
     def checkpoint(self, path: Path) -> list[tuple[tuple[int, int], str]]:
         directory = path.with_name(path.name + ".pages")
@@ -107,9 +128,10 @@ class SurfacePages:
         meta = gm.overland_metadata
         assert meta is not None
         payload = _map_payload(gm)
-        payload["ground_items"] = gs.item_registry.items_df.filter(
-            pl.col("location_type") == "ground"
-        ).to_dicts()
+        if gm is gs.game_map:
+            payload["ground_items"] = gs.item_registry.items_df.filter(
+                pl.col("location_type") == "ground"
+            ).to_dicts()
         data = dict(
             world=payload,
             tiles=_encode_array(rt.base_tiles),
@@ -205,6 +227,23 @@ class SurfacePages:
         target.radius = rt.radius
         gm.tiles[:] = TILE_ID_WALL
         return target
+
+    def preview(
+        self, gs: GameState, coord: tuple[int, int], rt: SurfaceChunkRuntime
+    ) -> SurfaceChunkRuntime:
+        cached = self._previews.get(coord)
+        if cached is not None:
+            return cached
+        part = self.load(gs, coord, rt)
+        gm = part.game_map
+        gm.tiles[:] = part.base_tiles
+        for journal in part.journals.values():
+            journal.apply_tile_mutations(gm)
+        gm.update_tile_transparency()
+        if len(self._previews) >= 8:
+            self._previews.pop(next(iter(self._previews)))
+        self._previews[coord] = part
+        return part
 
     def cross(
         self, gs: GameState, rt: SurfaceChunkRuntime, x: int, y: int, max_step: int

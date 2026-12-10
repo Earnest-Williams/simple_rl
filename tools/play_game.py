@@ -374,6 +374,7 @@ def print_viewport(gs: GameState, radius_x: int = 12, radius_y: int = 8) -> None
     px: int
     py: int
     px, py = player_pos
+    player_x, player_y = px, py
     y0: int = max(0, py - radius_y)
     y1: int = min(gm.height, py + radius_y + 1)
     x0: int = max(0, px - radius_x)
@@ -382,12 +383,51 @@ def print_viewport(gs: GameState, radius_x: int = 12, radius_y: int = 8) -> None
     route_point_set = set(route_points)
     route_target = route_points[-1] if route_points else None
 
+    runtime = gs.surface_runtime
+    if (
+        runtime is not None
+        and runtime.game_map is gm
+        and (
+            px - radius_x < 0
+            or py - radius_y < 0
+            or px + radius_x >= gm.width
+            or py + radius_y >= gm.height
+        )
+    ):
+        from game.world.surface_window import SurfaceWindow
+
+        ox, oy = px - radius_x, py - radius_y
+        projected = SurfaceWindow(
+            gs, runtime, ox, oy, 2 * radius_x + 1, 2 * radius_y + 1
+        )
+        gm = projected.gs.game_map
+        actor_glyphs = {
+            (p.x, p.y): chr(
+                int(projected.gs.entity_registry.get_entity_component(i, "glyph"))
+            )
+            for i in projected.store.active_actor_ids()
+            if (p := projected.gs.entity_registry.get_position(i)) is not None
+        }
+        px, py = radius_x, radius_y
+        x0, y0, x1, y1 = 0, 0, gm.width, gm.height
+        route_point_set = {(rx - ox, ry - oy) for rx, ry in route_point_set}
+        if route_target:
+            route_target = route_target[0] - ox, route_target[1] - oy
+    else:
+        actor_glyphs = {}
+
     rows: list[str] = []
     for y in range(y0, y1):
         line: list[str] = []
         for x in range(x0, x1):
             if x == px and y == py:
                 line.append("@")
+                continue
+            if actor_glyphs and not gm.visible[y, x]:
+                line.append(" ")
+                continue
+            if (x, y) in actor_glyphs:
+                line.append(actor_glyphs[x, y])
                 continue
             if (x, y) in route_point_set:
                 if route_target is not None and (x, y) == route_target:
@@ -416,7 +456,9 @@ def print_viewport(gs: GameState, radius_x: int = 12, radius_y: int = 8) -> None
         print("--- Messages ---")
         for msg, _ in gs.message_log[-5:]:
             print(msg)
-    print(f"Player: ({px},{py})  Map size: {gm.width}x{gm.height}")
+    print(
+        f"Player: ({player_x},{player_y})  Map size: {gs.game_map.width}x{gs.game_map.height}"
+    )
 
 
 def create_gamestate_from_arrow(
