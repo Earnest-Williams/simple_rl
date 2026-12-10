@@ -13,6 +13,7 @@ no effect. Import failures are logged once during module initialisation.
 """
 
 import importlib
+from collections.abc import Callable
 from typing import Any
 
 import structlog
@@ -106,6 +107,13 @@ def _handle_fall(
     Handles the logic when an entity moves off an edge too steep to step down.
     Returns True if the fall occurred (consuming a turn), False otherwise.
     """
+    runtime = gs.surface_runtime
+    if (
+        entity_id == gs.player_id
+        and runtime is not None
+        and runtime.game_map is gs.game_map
+    ):
+        return runtime.pages.fall(gs, runtime, fall_trigger_pos, max_step)
     start_x, start_y, start_h = start_pos_h
     trigger_x, trigger_y, trigger_h = fall_trigger_pos
     entity_reg: EntityRegistry = gs.entity_registry  # Add type hint
@@ -119,103 +127,61 @@ def _handle_fall(
     )
     gs.add_message("You fall!", (255, 100, 0))  # Simple message for now
 
-    landing_x, landing_y, landing_h = trigger_x, trigger_y, trigger_h
-    current_check_y = trigger_y
+    def height_at(x: int, y: int) -> int | None:
+        if not game_map.in_bounds(x, y):
+            return None
+        return int(game_map.height_map[y, x])
 
-    # Trace downwards to find landing spot
-    for depth in range(MAX_FALL_DEPTH):
-        next_y = current_check_y + 1
-
-        # Check map bounds
-        if not game_map.in_bounds(landing_x, next_y):
-            log.debug(
-                "Fall hit bottom of map", entity_id=entity_id, last_y=current_check_y
-            )
-            landing_y = current_check_y
-            landing_h = int(game_map.height_map[landing_y, landing_x])
-            break
-
-        # Get height of the tile below the current check position
-        tile_below_h = int(game_map.height_map[next_y, landing_x])
-        # Check step down from current potential landing spot
-        step_down_delta = abs(landing_h - tile_below_h)
-
-        # Check if the step down from the *current* landing spot is stable
-        if step_down_delta <= max_step:
-            # Found stable ground below *this* position
-            log.debug(
-                "Fall landing spot found",
-                entity_id=entity_id,
-                pos=(landing_x, landing_y, landing_h),
-                depth=depth,
-            )
-            break  # Land at current landing_x, landing_y
-        else:
-            # Continue falling, update the 'current landing spot' for the next iteration's check
-            current_check_y = next_y  # Move check position down first
-            landing_y = current_check_y
-            landing_h = tile_below_h
-
-        # Check if we hit max depth after potentially updating position
-        if depth == MAX_FALL_DEPTH - 1:
-            log.warning(
-                "Max fall depth reached, landing entity",
-                entity_id=entity_id,
-                pos=(landing_x, landing_y, landing_h),
-            )
-            break  # Land entity at the last checked position
-
-    # Calculate fall distance
-    total_fall_distance = start_h - landing_h
-    log.debug(
-        "Fall calculated",
-        entity_id=entity_id,
-        distance=total_fall_distance,
-        landing_pos=(landing_x, landing_y),
+    landing_x, landing_y, landing_h = resolve_fall_landing(
+        fall_trigger_pos, max_step, height_at
     )
-
-    # Apply damage if fallen far enough
-    if total_fall_distance > FALL_DAMAGE_THRESHOLD:
-        damage = int(
-            (total_fall_distance - FALL_DAMAGE_THRESHOLD) * FALL_DAMAGE_PER_UNIT_HEIGHT
-        )
-        if damage > 0:
-            log.debug("Applying fall damage", entity_id=entity_id, damage=damage)
-            current_hp = entity_reg.get_entity_component(entity_id, "hp")
-            if current_hp is not None:
-                new_hp = max(0, current_hp - damage)
-                entity_reg.set_entity_component(entity_id, "hp", new_hp)
-                if game_map.visible[start_y, start_x]:
-                    gs.add_message(f"You take {damage} falling damage!", (255, 0, 0))
-                if new_hp <= 0:
-                    log.info("Entity died from fall damage", entity_id=entity_id)
-                    name = (
-                        entity_reg.get_entity_component(entity_id, "name")
-                        or "Something"
-                    )
-                    handle_entity_death(
-                        entity_id,
-                        gs,
-                        f"The {name} dies from the fall!",
-                    )
-                    return True
-            else:
-                log.warning(
-                    "Cannot apply fall damage, entity has no HP", entity_id=entity_id
-                )
-
-    # Move entity to landing spot only if it didn't die
-    move_success = entity_reg.set_position(entity_id, Position(landing_x, landing_y))
-    if not move_success:
-        log.error(
-            "Failed to set entity position after fall",
-            entity_id=entity_id,
-            landing_pos=(landing_x, landing_y),
-        )
-        # Entity might be stuck mid-air logically, but we still consumed the turn attempting to fall
+    if apply_fall_damage(
+        gs, entity_id, start_h - landing_h, bool(game_map.visible[start_y, start_x])
+    ):
         return True
+    entity_reg.set_position(entity_id, Position(landing_x, landing_y))
+    return True
 
-    return True  # Falling consumes a turn
+
+def resolve_fall_landing(
+    trigger: tuple[int, int, int],
+    max_step: int,
+    height_at: Callable[[int, int], int | None],
+) -> tuple[int, int, int]:
+    x, y, h = trigger
+    for _ in range(MAX_FALL_DEPTH):
+        below = height_at(x, y + 1)
+        if below is None or abs(h - below) <= max_step:
+            break
+        y += 1
+        h = below
+    return x, y, h
+
+
+def fall_damage_amount(distance: int) -> int:
+    return int(max(0, distance - FALL_DAMAGE_THRESHOLD) * FALL_DAMAGE_PER_UNIT_HEIGHT)
+
+
+def apply_fall_damage(
+    gs: GameState, entity_id: int, distance: int, visible: bool
+) -> bool:
+    """Apply shared fall damage; report whether the entity died."""
+    damage = fall_damage_amount(distance)
+    if damage == 0:
+        return False
+    registry = gs.entity_registry
+    hp = registry.get_entity_component(entity_id, "hp")
+    if hp is None:
+        return False
+    new_hp = max(0, hp - damage)
+    registry.set_entity_component(entity_id, "hp", new_hp)
+    if visible:
+        gs.add_message(f"You take {damage} falling damage!", (255, 0, 0))
+    if new_hp <= 0:
+        name = registry.get_entity_component(entity_id, "name") or "Something"
+        handle_entity_death(entity_id, gs, message=f"The {name} dies from the fall!")
+        return True
+    return False
 
 
 # --- Action Helper Functions ---

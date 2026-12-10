@@ -64,31 +64,33 @@ def try_move(entity_id: int, dx: int, dy: int, gs: GameState) -> bool:
     )
 
     if moved:
-        # Moving entities generate gameplay noise at their destination. This is
-        # intentionally a perception event, not an audio playback call.
-        with contextlib.suppress(AttributeError):
-            gs.noise_events.append(
-                NoiseEvent(
-                    x=dest_x,
-                    y=dest_y,
-                    intensity=10.0,
-                    source_id=entity_id,
-                    cause="movement",
-                )
-            )
-
-        # Play movement sound effect if it's the player
-        sound_manager = getattr(gs, "sound_manager", None)
-        if entity_id == gs.player_id and sound_manager is not None:
-            terrain_type = (
-                gs.game_map.get_tile_type_name(dest_x, dest_y)
-                if hasattr(gs.game_map, "get_tile_type_name")
-                else "floor"
-            )
-            sound_context = {
-                "entity": "player",
-                "terrain": terrain_type,
-                "position": (dest_x, dest_y),
-            }
-            sound_manager.handle_game_event("player_move", sound_context)
+        emit_movement_feedback(entity_id, dest_x, dest_y, gs)
     return moved
+
+
+def emit_movement_feedback(
+    entity_id: int, dest_x: int, dest_y: int, gs: GameState
+) -> None:
+    with contextlib.suppress(AttributeError):
+        gs.noise_events.append(
+            NoiseEvent(
+                x=dest_x,
+                y=dest_y,
+                intensity=10.0,
+                source_id=entity_id,
+                cause="movement",
+            )
+        )
+    sound_manager = getattr(gs, "sound_manager", None)
+    if entity_id == gs.player_id and sound_manager is not None:
+        terrain_type = (
+            gs.game_map.get_tile_type_name(dest_x, dest_y)
+            if hasattr(gs.game_map, "get_tile_type_name")
+            else "floor"
+        )
+        sound_context = {
+            "entity": "player",
+            "terrain": terrain_type,
+            "position": (dest_x, dest_y),
+        }
+        sound_manager.handle_game_event("player_move", sound_context)

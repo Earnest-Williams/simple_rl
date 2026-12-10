@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 from engine.action_handler import process_player_action
 from game.entities.components import Position
@@ -301,3 +302,142 @@ def test_page_seam_respects_opaque_wall() -> None:
     gs.game_map.tiles[3, 0] = TILE_ID_FLOOR
     view = SurfaceWindow(gs, rt, -3, 0, 7, 7)
     assert view.gs.game_map.visible[3, 2]
+
+
+def _guard(actor: int, x: int, y: int, **extra: Any) -> dict[str, Any]:
+    return dict(
+        actor_id=actor,
+        x=x,
+        y=y,
+        name="guard",
+        glyph=65,
+        color_fg_r=1,
+        color_fg_g=2,
+        color_fg_b=3,
+        blocks_movement=True,
+        hp=50,
+        max_hp=50,
+        template_id="guard",
+        **extra,
+    )
+
+
+def test_seam_melee_matches_local() -> None:
+    actor = 0x80000042
+    results = []
+    for seam in (False, True):
+        gs = _surface_state()
+        rt = gs.surface_runtime
+        assert rt is not None
+        gs.entity_registry.set_position(gs.player_id, Position(0 if seam else 1, 3))
+        rt.follow_player(gs)
+        if seam:
+            west = rt.pages.preview(gs, (-1, 0), rt)
+            journal = west._journal(ChunkCoord(7, 0, 0))
+            journal.record_entity_snapshot(str(actor), _guard(actor, 31, 3))
+        else:
+            EntityRegistryActorStore(gs.entity_registry).spawn_actor(
+                _guard(actor, 0, 3)
+            )
+        assert process_player_action({"type": "move", "dx": -1, "dy": 0}, gs, 1)
+        assert gs.player_position == Position(0 if seam else 1, 3)
+        if seam:
+            hp = journal.entity_snapshots[str(actor)]["hp"]
+        else:
+            hp = gs.entity_registry.get_entity_component(actor, "hp")
+        results.append(hp)
+    assert results[0] == results[1]
+
+
+def test_simulation_radius_not_visibility_radius() -> None:
+    gs = _surface_state()
+    rt = gs.surface_runtime
+    assert rt is not None
+    gs.fov_radius = 1
+    gs.entity_registry.set_position(gs.player_id, Position(4, 7))
+    rt.follow_player(gs)
+    actor = 0x80000042
+    EntityRegistryActorStore(gs.entity_registry).spawn_actor(
+        _guard(
+            actor, 5, 10, behavior="anchor_leash", home_x=4, home_y=10, leash_radius=0
+        )
+    )
+    gs.advance_turn()
+    assert gs.entity_registry.get_position(actor) == Position(4, 10)
+    gs.entity_registry.set_position(gs.player_id, Position(0, 7))
+    rt.follow_player(gs)
+    store = EntityRegistryActorStore(gs.entity_registry)
+    store.despawn_actor(actor)
+    store.spawn_actor(
+        _guard(
+            actor, 4, 10, behavior="anchor_leash", home_x=3, home_y=10, leash_radius=0
+        )
+    )
+    gs.advance_turn()
+    assert gs.entity_registry.get_position(actor) == Position(3, 10)
+
+
+def test_seam_fall_matches_local() -> None:
+    results = []
+    for seam in (False, True):
+        gs = _surface_state()
+        rt = gs.surface_runtime
+        assert rt is not None
+        start = 0 if seam else 1
+        gs.entity_registry.set_position(gs.player_id, Position(start, 3))
+        rt.follow_player(gs)
+        gs.game_map.height_map[3, start] = 9
+        if seam:
+            west = rt.pages.preview(gs, (-1, 0), rt)
+            west.base_tiles[3, 31] = TILE_ID_FLOOR
+            west.game_map.tiles[3, 31] = TILE_ID_FLOOR
+            west.game_map.height_map[3:5, 31] = 0
+            rt.pages.record((-1, 0), rt.pages.archive(gs, west))
+        else:
+            gs.game_map.height_map[3:5, 0] = 0
+        assert process_player_action({"type": "move", "dx": -1, "dy": 0}, gs, 1)
+        assert gs.player_position == Position(31 if seam else 0, 3)
+        results.append(gs.entity_registry.get_entity_component(gs.player_id, "hp"))
+    assert results == [88, 88]
+
+
+def test_seam_kill_is_persisted(tmp_path: Path) -> None:
+    gs = _surface_state()
+    rt = gs.surface_runtime
+    assert rt is not None
+    gs.entity_registry.set_position(gs.player_id, Position(0, 3))
+    gs.entity_registry.set_entity_component(gs.player_id, "strength", 100)
+    rt.follow_player(gs)
+    west = rt.pages.preview(gs, (-1, 0), rt)
+    actor = 0x80000042
+    journal = west._journal(ChunkCoord(7, 0, 0))
+    guard = _guard(actor, 31, 3)
+    guard.update(hp=1, xp_reward=10)
+    journal.record_entity_snapshot(str(actor), guard)
+    assert process_player_action({"type": "move", "dx": -1, "dy": 0}, gs, 1)
+    assert not journal.has_entity_snapshot(str(actor))
+    assert gs.player_position == Position(0, 3)
+    assert gs.entity_registry.get_entity_component(gs.player_id, "xp") == 10
+    save_expedition(gs, tmp_path / "world")
+    fresh = _surface_state()
+    restore_expedition(fresh, tmp_path / "world")
+    assert fresh.surface_runtime is not None
+    west = fresh.surface_runtime.pages.preview(fresh, (-1, 0), fresh.surface_runtime)
+    assert not any(j.has_entity_snapshot(str(actor)) for j in west.journals.values())
+
+
+def test_fall_started_locally_can_land_on_neighbor_page() -> None:
+    gs = _surface_state()
+    rt = gs.surface_runtime
+    assert rt is not None
+    gs.entity_registry.set_position(gs.player_id, Position(7, 14))
+    rt.follow_player(gs)
+    gs.game_map.height_map[14, 7] = 9
+    gs.game_map.height_map[15, 7] = 5
+    south = rt.pages.preview(gs, (0, 1), rt)
+    south.game_map.height_map[0:2, 7] = 0
+    rt.pages.record((0, 1), rt.pages.archive(gs, south))
+    assert process_player_action({"type": "move", "dx": 0, "dy": 1}, gs, 1)
+    assert gs.player_position == Position(7, 0)
+    assert rt.pages.current == (0, 1)
+    assert gs.entity_registry.get_entity_component(gs.player_id, "hp") == 88

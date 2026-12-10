@@ -20,7 +20,7 @@ from game.world.exterior_regions import ExteriorRegions
 from game.world.game_map import TILE_ID_FLOOR, TILE_ID_WALL, GameMap
 from game.world.overland_traversal import human_on_foot_can_enter_map
 from game.world.save_diff_journal import SaveDiffJournal
-from game.world.surface_chunks import ChunkCoord
+from game.world.surface_chunks import ChunkCoord, chunk_coordinates
 from game.world.surface_materializer import (
     SurfaceMaterializer,
     ensure_surface_metadata,
@@ -121,7 +121,7 @@ class SurfacePages:
             raise ValueError(f"Corrupt archived surface page {coord}")
         return data
 
-    def archive(self, gs: GameState, rt: SurfaceChunkRuntime) -> bytes:
+    def _archive_prefix(self, gs: GameState, rt: SurfaceChunkRuntime) -> bytes:
         from game.world.session_save import SEMANTIC_ARRAYS, _encode_array, _map_payload
 
         gm = rt.game_map
@@ -147,10 +147,27 @@ class SurfacePages:
             evidence=meta.evidence_tags,
             transitions=list(meta.transitions.items()),
             affordances=list(meta.affordances.items()),
-            journals=[j.to_json() for j in rt.journals.values()],
         )
-        return gzip.compress(
-            msgpack.packb(data, default=lambda v: v.item()), compresslevel=1, mtime=0
+        packer = msgpack.Packer(default=lambda v: v.item())
+        prefix = packer.pack_map_header(len(data) + 1)
+        prefix += b"".join(
+            packer.pack(key) + packer.pack(value) for key, value in data.items()
+        )
+        prefix += packer.pack("journals")
+        return gzip.compress(prefix, compresslevel=1, mtime=0)
+
+    def archive(
+        self, gs: GameState, rt: SurfaceChunkRuntime, *, actors_only: bool = False
+    ) -> bytes:
+        # The static prefix is immutable while a page is only a simulation preview.
+        # Concatenated gzip members decompress to the existing single msgpack map.
+        if not actors_only or rt.actor_archive_prefix is None:
+            rt.actor_archive_prefix = self._archive_prefix(gs, rt)
+        journals = msgpack.packb(
+            [j.to_json() for j in rt.journals.values()], default=lambda v: v.item()
+        )
+        return rt.actor_archive_prefix + gzip.compress(
+            journals, compresslevel=1, mtime=0
         )
 
     def load(
@@ -245,45 +262,215 @@ class SurfacePages:
         self._previews[coord] = part
         return part
 
-    def cross(
-        self, gs: GameState, rt: SurfaceChunkRuntime, x: int, y: int, max_step: int
+    def _attack_across(
+        self, gs: GameState, rt: SurfaceChunkRuntime, x: int, y: int
     ) -> bool:
-        from game.systems.transition import _switch_ground_items, _switch_player_light
+        from engine.action_handler import combat_system
+        from game.world.registry_actor_store import EntityRegistryActorStore
+        from game.world.surface_window import SurfaceWindow, shifted
 
         pos = gs.player_position
         assert pos is not None
+        ox, oy = min(x, pos.x), min(y, pos.y)
+        window = SurfaceWindow(gs, rt, ox, oy, abs(x - pos.x) + 1, abs(y - pos.y) + 1)
+        projected = window.gs
+        defender = projected.entity_registry.get_blocking_entity_at(x - ox, y - oy)
+        if defender is None or defender == gs.player_id:
+            return False
+        key, original = window.owners[defender]
+        part = window.parts[key]
+        chunk = chunk_coordinates(
+            original["x"], original["y"], chunk_size=rt.chunk_size
+        )
+        journal = part.journals[chunk]
+        before = journal.to_json()
+        ground = pl.col("location_type") == "ground"
+        original_items = gs.item_registry.items_df
+        projected.item_registry.items_df = pl.concat(
+            [
+                projected.item_registry.items_df,
+                original_items.filter(~ground),
+            ]
+        )
+        projected.message_log = list(gs.message_log)
+        live = EntityRegistryActorStore(gs.entity_registry)
+        player_before = live.snapshot_actor(gs.player_id)
+        rng_before = gs.rng_instance.get_state()
+        old_ground = part.game_map.ground_items
+        try:
+            combat_system.handle_melee_attack(gs.player_id, defender, projected)
+            journal.pop_entity_snapshot(str(defender))
+            if projected.entity_registry.get_position(defender) is not None:
+                snap = window.store.snapshot_actor(defender)
+                journal.record_entity_snapshot(
+                    str(defender),
+                    shifted(
+                        snap,
+                        ox - key[0] * rt.game_map.width,
+                        oy - key[1] * rt.game_map.height,
+                    ),
+                )
+            # Ground rows on the attacked tile include any loot dropped by death.
+            tile = (pl.col("x") == original["x"]) & (pl.col("y") == original["y"])
+            loot = projected.item_registry.items_df.filter(
+                ground & (pl.col("x") == x - ox) & (pl.col("y") == y - oy)
+            ).with_columns(
+                pl.lit(original["x"]).cast(pl.Int16).alias("x"),
+                pl.lit(original["y"]).cast(pl.Int16).alias("y"),
+            )
+            part.game_map.ground_items = pl.concat(
+                [
+                    (
+                        old_ground.filter(~tile)
+                        if old_ground is not None
+                        else loot.clear()
+                    ),
+                    loot,
+                ]
+            )
+            player_after = shifted(window.store.snapshot_actor(gs.player_id), ox, oy)
+            live.despawn_actor(gs.player_id)
+            live.spawn_actor(player_after)
+            gs.item_registry.items_df = pl.concat(
+                [
+                    original_items.filter(ground),
+                    projected.item_registry.items_df.filter(~ground),
+                ]
+            )
+            self.record_actor_pages(
+                {
+                    (self.current[0] + key[0], self.current[1] + key[1]): self.archive(
+                        gs, part
+                    )
+                }
+            )
+        except Exception:
+            part.journals[chunk] = SaveDiffJournal.from_json(before)
+            part.game_map.ground_items = old_ground
+            part.actor_archive_prefix = None
+            if gs.entity_registry.get_position(gs.player_id) is not None:
+                live.despawn_actor(gs.player_id)
+            live.spawn_actor(player_before)
+            gs.item_registry.items_df = original_items
+            gs.rng_instance.set_state(rng_before)
+            raise
+        gs.item_registry._next_item_id = projected.item_registry._next_item_id
+        gs.message_log[:] = projected.message_log
+        rt.revision += 1
+        return True
+
+    def cross(
+        self, gs: GameState, rt: SurfaceChunkRuntime, x: int, y: int, max_step: int
+    ) -> bool:
+        pos = gs.player_position
+        assert pos is not None
+        from game.systems.movement_system import emit_movement_feedback
+
+        part, lx, ly = self._page_at(gs, rt, x, y)
+        if any(
+            s["x"] == lx and s["y"] == ly and s.get("blocks_movement")
+            for j in part.journals.values()
+            for s in j.entity_snapshots.values()
+        ):
+            return self._attack_across(gs, rt, x, y)
+        if not human_on_foot_can_enter_map(part.game_map, lx, ly):
+            from engine.action_handler import _tile_type_name
+
+            gs.add_message(
+                f"That way is blocked by {_tile_type_name(part.game_map,lx,ly)}.",
+                (255, 127, 0),
+            )
+            return False
+        start_h = int(rt.game_map.height_map[pos.y, pos.x])
+        end_h = int(part.game_map.height_map[ly, lx])
+        if end_h - start_h > max_step:
+            gs.add_message("That step is too high.", (255, 127, 0))
+            return False
+        if start_h - end_h > max_step:
+            return self.fall(gs, rt, (x, y, end_h), max_step)
+        if not self._move_to_page(gs, rt, x, y):
+            return False
+        arrived = gs.player_position
+        assert arrived is not None
+        emit_movement_feedback(gs.player_id, arrived.x, arrived.y, gs)
+        return True
+
+    def _page_at(
+        self, gs: GameState, rt: SurfaceChunkRuntime, x: int, y: int
+    ) -> tuple[SurfaceChunkRuntime, int, int]:
+        px, lx = divmod(x, rt.game_map.width)
+        py, ly = divmod(y, rt.game_map.height)
+        if (px, py) == (0, 0):
+            return rt, lx, ly
+        coord = self.current[0] + px, self.current[1] + py
+        if coord in self.coords:
+            self.read(coord)
+        return self.preview(gs, coord, rt), lx, ly
+
+    def fall(
+        self,
+        gs: GameState,
+        rt: SurfaceChunkRuntime,
+        trigger: tuple[int, int, int],
+        max_step: int,
+    ) -> bool:
+        from engine.action_handler import (
+            apply_fall_damage,
+            fall_damage_amount,
+            resolve_fall_landing,
+        )
+
+        pos = gs.player_position
+        assert pos is not None
+        start_h = int(rt.game_map.height_map[pos.y, pos.x])
+        was_visible = bool(rt.game_map.visible[pos.y, pos.x])
+
+        def height_at(tx: int, ty: int) -> int:
+            page, px, py = self._page_at(gs, rt, tx, ty)
+            return int(page.game_map.height_map[py, px])
+
+        x, y, end_h = resolve_fall_landing(trigger, max_step, height_at)
+        distance = start_h - end_h
+        hp = gs.entity_registry.get_entity_component(gs.player_id, "hp")
+        if (
+            hp is not None
+            and hp <= fall_damage_amount(distance)
+            and fall_damage_amount(distance) > 0
+        ):
+            gs.add_message("You fall!", (255, 100, 0))
+            apply_fall_damage(gs, gs.player_id, distance, was_visible)
+            return True
+        if rt.game_map.in_bounds(x, y):
+            gs.entity_registry.set_position(gs.player_id, Position(x, y))
+        elif not self._move_to_page(gs, rt, x, y):
+            return False
+        gs.add_message("You fall!", (255, 100, 0))
+        apply_fall_damage(gs, gs.player_id, distance, was_visible)
+        return True
+
+    def _move_to_page(
+        self, gs: GameState, rt: SurfaceChunkRuntime, x: int, y: int
+    ) -> bool:
+        from game.systems.transition import _switch_ground_items, _switch_player_light
+
         dx, x = divmod(x, rt.game_map.width)
         dy, y = divmod(y, rt.game_map.height)
         coord = (self.current[0] + dx, self.current[1] + dy)
         target = self.load(gs, coord, rt)
         previous = rt.active.copy()
+        old_pos = gs.player_position
+        assert old_pos is not None
         rt.update(gs, set())
         try:
             self.record(self.current, self.archive(gs, rt))
             gs.game_map = target.game_map
+            gs.entity_registry.set_position(gs.player_id, Position(x, y))
             target.update(gs, target.desired(x, y))
-            too_high = (
-                int(gs.game_map.height_map[y, x])
-                - int(rt.game_map.height_map[pos.y, pos.x])
-                > max_step
-            )
-            if (
-                too_high
-                or not human_on_foot_can_enter_map(gs.game_map, x, y)
-                or gs.entity_registry.get_blocking_entity_at(x, y)
-                not in (
-                    None,
-                    gs.player_id,
-                )
-            ):
-                target.update(gs, set())
-                gs.game_map = rt.game_map
-                rt.update(gs, previous)
-                return False
         except Exception:
             if gs.game_map is target.game_map:
                 target.update(gs, set())
             gs.game_map = rt.game_map
+            gs.entity_registry.set_position(gs.player_id, old_pos)
             rt.update(gs, previous)
             raise
         gs.game_map = rt.game_map
@@ -294,5 +481,6 @@ class SurfacePages:
         gs.entity_registry.set_position(gs.player_id, Position(x, y))
         self.current = coord
         gs.__dict__.pop("_evidence_coords", None)
+        target.revision = rt.revision + 1
         gs.update_fov()
         return True

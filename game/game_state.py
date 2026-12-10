@@ -894,24 +894,19 @@ class GameState:
             from game.world.surface_population import run_surface_turn
             from game.world.surface_window import SurfaceWindow
 
-            radius = max(
-                1, min(runtime.chunk_size * runtime.radius, max(1, self.fov_radius))
-            )
+            # Use the same chunk-aligned rectangle on both sides of a page seam.
+            size = runtime.chunk_size
             x, y = player_pos
+            left = (x // size - runtime.radius) * size
+            top = (y // size - runtime.radius) * size
+            extent = (2 * runtime.radius + 1) * size
             if (
-                x < radius
-                or y < radius
-                or x + radius >= self.game_map.width
-                or y + radius >= self.game_map.height
+                left < 0
+                or top < 0
+                or left + extent > self.game_map.width
+                or top + extent > self.game_map.height
             ):
-                SurfaceWindow(
-                    self,
-                    runtime,
-                    x - radius,
-                    y - radius,
-                    2 * radius + 1,
-                    2 * radius + 1,
-                ).step(self)
+                SurfaceWindow(self, runtime, left, top, extent, extent).step(self)
             else:
                 run_surface_turn(
                     EntityRegistryActorStore(self.entity_registry),

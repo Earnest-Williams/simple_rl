@@ -59,6 +59,7 @@ class SurfaceChunkRuntime:
         self.revision = 0
         self.active: set[ChunkCoord] = set()
         self.journals: dict[ChunkCoord, SaveDiffJournal] = {}
+        self.actor_archive_prefix: bytes | None = None
 
     def store_baseline(self, key: str, values: np.ndarray) -> None:
         if key in self._baseline:

@@ -76,9 +76,7 @@ class SurfaceWindow:
                 for name in MAP_ARRAYS:
                     getattr(gm, name)[dst] = getattr(source, name)[src]
                 for name in SEMANTIC_ARRAYS:
-                    getattr(meta, name)[dst] = getattr(source_meta, name)[
-                        src
-                    ]
+                    getattr(meta, name)[dst] = getattr(source_meta, name)[src]
                 meta.affordances.update(
                     {
                         (ax + dx, ay + dy): rows
@@ -186,7 +184,7 @@ class SurfaceWindow:
                     dirty.add(new)
             records = {
                 (rt.pages.current[0] + px, rt.pages.current[1] + py): rt.pages.archive(
-                    gs, self.parts[px, py]
+                    gs, self.parts[px, py], actors_only=True
                 )
                 for px, py in dirty
             }
