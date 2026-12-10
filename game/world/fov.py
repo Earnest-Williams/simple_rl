@@ -118,10 +118,10 @@ def compute_shadowcast_callbacks(
 
         next_start_slope = start_slope
         for distance_row in range(row, radius + 1):
-            dx = -distance_row
+            dx = -distance_row - 1
             dy = -distance_row
             blocked = False
-            while dx <= 0:
+            while dx < 0:
                 dx += 1
                 cell_x = origin_x + dx * xx + dy * xy
                 cell_y = origin_y + dx * yx + dy * yy

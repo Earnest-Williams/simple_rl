@@ -229,6 +229,10 @@ class ChunkHydrationManager:
         Actors eviction-locked as visible, audible, or engaged are
         skipped and stay active. Returns the dehydrated actor IDs.
         """
+        if (journal.cx, journal.cy, journal.cz) != (cx, cy, cz):
+            raise ValueError(
+                f"Journal {journal.chunk_id} does not own chunk {(cx, cy, cz)}"
+            )
         x0, y0, x1, y1 = self._chunk_rect(cx, cy)
         dehydrated: list[int] = []
         for actor_id in self._store.active_actor_ids_in_rect(x0, y0, x1, y1):
@@ -276,6 +280,10 @@ class ChunkHydrationManager:
         record stays dehydrated for a later attempt. Returns the
         hydrated actor IDs.
         """
+        if (journal.cx, journal.cy, journal.cz) != (cx, cy, cz):
+            raise ValueError(
+                f"Journal {journal.chunk_id} does not own chunk {(cx, cy, cz)}"
+            )
         x0, y0, x1, y1 = self._chunk_rect(cx, cy)
         hydrated: list[int] = []
         for record_id in sorted(journal.entity_snapshots.keys()):

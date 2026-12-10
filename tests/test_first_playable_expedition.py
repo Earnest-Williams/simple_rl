@@ -46,7 +46,9 @@ def _build_human_passable_map(gs) -> np.ndarray:
     return passable
 
 
-def _make_render_viewport(gs, x: int = 0, y: int = 0, width: int = 1, height: int = 1) -> ViewportParams:
+def _make_render_viewport(
+    gs, x: int = 0, y: int = 0, width: int = 1, height: int = 1
+) -> ViewportParams:
     return ViewportParams(
         viewport_x=x,
         viewport_y=y,
@@ -83,7 +85,9 @@ def _make_render_config() -> RenderConfig:
     )
 
 
-def _find_path(gs, start: tuple[int, int], target: tuple[int, int]) -> list[tuple[int, int]]:
+def _find_path(
+    gs, start: tuple[int, int], target: tuple[int, int]
+) -> list[tuple[int, int]]:
     if start == target:
         return [start]
 
@@ -526,14 +530,18 @@ def test_expedition_cave_handoff() -> None:
     # Verify player is at the interior spawn point
     player_pos = gs.player_position
     assert player_pos is not None
-    assert player_pos.x == 10 and player_pos.y == 10
+    exit_point = gs.game_map.vertical_transitions[0]
+    assert (player_pos.x, player_pos.y) == (exit_point["x"], exit_point["y"])
+    assert gs.game_map.is_walkable(player_pos.x, player_pos.y)
 
     # Verify message log
     messages = [msg for msg, color in gs.message_log]
     assert any("Cave entered:" in msg for msg in messages)
 
     # Perform enter again to exit
-    action_exit = {"type": "enter", "x": 10, "y": 10}
+    action_exit = {"type": "enter", "x": player_pos.x, "y": player_pos.y}
+    cave_map = gs.game_map
+    assert cave_map.tiles.size != 400
     acted_exit = process_player_action(action_exit, gs, max_traversable_step=1)
 
     assert acted_exit is True
@@ -571,7 +579,9 @@ def test_first_playable_cave_interior_uses_normal_visibility() -> None:
     assert not gs.game_map.visible[0, 0]
 
 
-def test_first_playable_cave_interior_uses_normal_lighting_and_survival(monkeypatch) -> None:
+def test_first_playable_cave_interior_uses_normal_lighting_and_survival(
+    monkeypatch,
+) -> None:
     from engine.action_handler import process_player_action
     from game.entities.components import Position
 
@@ -647,9 +657,24 @@ def test_expedition_enter_defaults_to_player_position_after_repair() -> None:
     assert acted_enter is True
     assert gs.game_map is not overland_map_ref
 
+    cave_map = gs.game_map
+    player_pos = gs.player_position
+    assert player_pos is not None
+    cave_map.explored[0, 0] = True
+    gs.item_registry.item_templates["test-marker"] = {"name": "marker"}
+    marker_id = gs.item_registry.create_item(
+        "test-marker", x=player_pos.x, y=player_pos.y
+    )
+    assert marker_id is not None
+    assert gs.item_registry.get_items_at(player_pos.x, player_pos.y).height == 1
     acted_exit = process_player_action({"type": "enter"}, gs, max_traversable_step=1)
     assert acted_exit is True
     assert gs.game_map is overland_map_ref
+    assert gs.item_registry.items_df.is_empty()
+    assert process_player_action({"type": "enter"}, gs, max_traversable_step=1)
+    assert gs.game_map is cave_map
+    assert cave_map.explored[0, 0]
+    assert gs.item_registry.get_items_at(player_pos.x, player_pos.y).height == 1
 
 
 def test_expedition_cave_entry_requires_blockage_clearance() -> None:
@@ -670,6 +695,7 @@ def test_expedition_cave_entry_requires_blockage_clearance() -> None:
     assert gs.expedition.cave_entered is False
     messages = [msg for msg, _ in gs.message_log]
     assert any("blocked road must be cleared" in msg for msg in messages)
+
 
 def test_expedition_end_to_end_smoke_without_teleportation() -> None:
     from engine.action_handler import process_player_action

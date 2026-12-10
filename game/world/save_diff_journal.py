@@ -13,9 +13,8 @@ Design invariants:
   or power loss can never leave a half-written primary file.
 * **Backup recovery.** Each successful write first copies the previous
   primary file to a ``.bak`` sibling. Loading tries the primary first and
-  falls back to ``.bak``; if both fail, the loader returns ``None`` and
-  the caller regenerates the base chunk (sacrificing player mutations
-  rather than crash-looping).
+  falls back to ``.bak``; if both fail, load_or_create raises instead of
+  silently discarding world history.
 * **Compaction.** Mutation events append to an in-memory event log. When
   the log exceeds the compaction threshold (default 500 events), it is
   compacted away — the final state already lives in the overlay tables —
@@ -36,7 +35,6 @@ import json
 import logging
 import math
 import os
-import shutil
 import time
 from pathlib import Path
 from typing import Any, Final
@@ -119,6 +117,21 @@ def _decode_nonfinite(value: Any) -> Any:
     if isinstance(value, list):
         return [_decode_nonfinite(item) for item in value]
     return value
+
+
+def _atomic_replace(path: Path, payload: bytes) -> None:
+    temporary = path.with_name(f"{path.name}{TEMP_SUFFIX}")
+    with temporary.open("wb") as handle:
+        handle.write(payload)
+        handle.flush()
+        os.fsync(handle.fileno())
+    os.replace(temporary, path)
+    if os.name == "posix":
+        fd = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
 
 
 class SaveDiffJournal:
@@ -596,25 +609,27 @@ class SaveDiffJournal:
         path = self.journal_path(directory)
         path.parent.mkdir(parents=True, exist_ok=True)
         backup = self.backup_path(directory)
+        self.load_or_create(directory, self.cx, self.cy, self.cz)
         if path.exists():
             # Only promote a parseable primary to .bak; a corrupt primary
             # must never overwrite the last known-good backup.
             try:
-                SaveDiffJournal.from_json(path.read_bytes())
+                previous_primary = SaveDiffJournal.from_json(path.read_bytes())
+                if (previous_primary.cx, previous_primary.cy, previous_primary.cz) != (
+                    self.cx,
+                    self.cy,
+                    self.cz,
+                ):
+                    raise ValueError("Wrong journal identity")
             except (OSError, ValueError, TypeError, orjson.JSONDecodeError):
                 _LOGGER.warning(
                     "Refusing to promote corrupt primary journal %s to backup",
                     path,
                 )
             else:
-                shutil.copyfile(path, backup)
+                _atomic_replace(backup, path.read_bytes())
         self._timestamp = int(time.time()) if timestamp is None else int(timestamp)
-        temp_path = path.with_name(f"{path.name}{TEMP_SUFFIX}")
-        with temp_path.open("wb") as handle:
-            handle.write(self._serialize_bytes())
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.replace(temp_path, path)
+        _atomic_replace(path, self._serialize_bytes())
         return path
 
     @classmethod
@@ -629,7 +644,7 @@ class SaveDiffJournal:
 
         Tries the primary file, then the ``.bak`` fallback. Returns
         ``None`` when neither is readable or both are corrupt; callers
-        regenerate the base chunk in that case rather than crash-looping.
+        must use load_or_create to distinguish failure from first visit.
         """
         primary = Path(directory) / cls.journal_filename(cx, cy, cz)
         backup = primary.with_name(f"{primary.name}{BACKUP_SUFFIX}")
@@ -671,6 +686,14 @@ class SaveDiffJournal:
         """Load the chunk journal, or start a fresh empty one."""
         journal = cls.load(directory, cx, cy, cz)
         if journal is None:
+            primary = Path(directory) / cls.journal_filename(cx, cy, cz)
+            backup = primary.with_name(f"{primary.name}{BACKUP_SUFFIX}")
+            for candidate in (primary, backup):
+                try:
+                    candidate.stat()
+                except FileNotFoundError:
+                    continue
+                raise ValueError(f"No recoverable journal for {chunk_id(cx, cy, cz)}")
             return cls(cx, cy, cz, compaction_threshold=compaction_threshold)
         return journal
 

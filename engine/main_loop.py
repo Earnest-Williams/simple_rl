@@ -2,6 +2,7 @@
 # Added typing imports
 from __future__ import annotations
 
+from time import perf_counter
 from typing import TYPE_CHECKING, Any, Self
 
 import numpy as np
@@ -108,6 +109,8 @@ class MainLoop:
         """
         gs = self.game_state
         player_acted = False
+        runtime = getattr(gs, "surface_runtime", None)
+        revision = runtime.revision if runtime is not None else None
 
         try:
             player_acted = action_handler.process_player_action(
@@ -124,7 +127,18 @@ class MainLoop:
 
         if player_acted:
             log.debug("Player action resulted in turn", action_type=action.get("type"))
+            started = perf_counter()
             gs.advance_turn()
+            if runtime is not None:
+                runtime.record_turn_duration(gs, perf_counter() - started)
+            save_file = getattr(gs, "expedition_save_file", None)
+            if save_file is not None and (
+                action.get("type") in {"enter", "survey", "repair"}
+                or (runtime is not None and runtime.revision != revision)
+            ):
+                from game.world.session_save import save_expedition
+
+                save_expedition(gs, save_file)
             # FOV recalculated inside GameState.advance_turn
             # Trigger redraw via WindowManager after state changes
             self.window.update_frame()

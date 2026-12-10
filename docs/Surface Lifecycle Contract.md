@@ -137,8 +137,7 @@ viewport as the immutable baseline.
 
 ## Recovery requirements before game-loop integration
 
-The review at `a5742eb` reproduced the three failures below. Cover each
-with a regression before connecting the surface lifecycle to the game loop.
+The review at `a5742eb` reproduced the three failures below. The recovery regressions now cover each case; the first-playable game loop now invokes the lifecycle at player chunk boundaries.
 
 ### Failed hydration leaves an actor in both stores
 
@@ -184,14 +183,10 @@ hydration rejection with a saved snapshot as well.
 
 ### Power-loss durability remains unverified
 
-`SaveDiffJournal.write_atomic` fsyncs the temporary file and uses
-`os.replace`, with no parent-directory fsync after replacement. Whether
-the latest acknowledged write survives power loss depends on the target
-filesystem and remains unverified. Define the durability guarantee,
-synchronize the directory entry where required, and exercise an
-interrupted save on the supported filesystem before claiming power-loss
-recovery. Verify that recovery preserves actor history and does not
-treat the chunk as unvisited.
+Primary and backup writes now fsync the file and, on POSIX, the containing
+directory after atomic replacement. An interrupted replacement regression
+checks that the previous primary remains readable. Actual power-loss survival
+on a supported filesystem is not yet verified.
 
 ## Regression and quality gates
 
@@ -214,3 +209,14 @@ The ledger and chunk journal both use `orjson` for deterministic JSON
 encoding and decoding. Their existing `.json` on-disk formats remain
 readable (the append-only identity log is additional), and the journal's
 `to_json()` method still returns text for callers that need that API.
+
+
+## First-playable integration
+
+Crossing a regional edge loads the neighboring surface page. Page coordinates extend in all four directions. The engine materializes new terrain from the world seed and global chunk coordinates, keeps a region-sized local simulation window, and archives departing pages. The active chunk radius adapts to turn time and resident behavior uses the same chunk-aligned extent at page seams as in the interior, independently of visibility. Adjacent-page actors can be attacked with ordinary melee rules; falls can traverse page edges. Adjacent actor changes are archived transactionally, reusing the immutable compressed terrain prefix for actor-only updates. Actor and terrain changes are restored on return. New exterior pages contain seeded terrain, forest patches, roads and either a ruined settlement site or a spring per region. Previously visited pages retain their archived terrain. Exterior population generation remains open.
+
+Keep the checkpoint and its adjacent `.pages` directory together when copying a save. The checkpoint indexes immutable page files by SHA-256. Unchanged pages are reused, and a missing or damaged referenced page produces a load error.
+
+The versioned expedition checkpoint atomically saves the surface base, active coordinates, journal records, live actor state and cave maps together. It does not independently publish actor journals while saving the live registry. The fixed regional backing arrays and lack of an arrival population generator remain limitations. Physical power-loss behavior has not been tested.
+
+The repeatable seam benchmark is `python -m bench.bench_surface_seam --size 512 --turns 30`. On the development runner, eight wandering residents (four on each side of the seam), with 16-tile chunks, yielded a median of 5.38 ms inside a page and 7.65 ms at the seam (95th percentile 5.64 and 8.20 ms respectively). Before cached archive prefixes, the seam median was 37.78 ms. These are warmed synthetic turn measurements, not guarantees for all terrain or populations.

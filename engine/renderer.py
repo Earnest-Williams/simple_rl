@@ -131,7 +131,11 @@ def _draw_first_playable_route_overlay(
 ) -> None:
     from game.expedition.resolvers import first_playable_route_points
 
-    route_points = first_playable_route_points(gs)
+    origin_x, origin_y = gs.surface_view_origin
+    route_points = [
+        (x - origin_x, y - origin_y)
+        for x, y in first_playable_route_points(gs.surface_view_source or gs)
+    ]
     if not route_points:
         return
 

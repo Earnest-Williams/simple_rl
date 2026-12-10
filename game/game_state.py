@@ -4,6 +4,7 @@ from __future__ import annotations
 import contextlib
 import heapq
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any, Final, Literal
 
 import numpy as np
@@ -17,6 +18,7 @@ from game.ai.perception import (
 )
 from game.entities.components import Position
 from game.entities.registry import EntityRegistry
+from game.expedition.state import ExpeditionState
 from game.items.registry import ItemRegistry
 from game.perception import apply_radius_perception
 from game.perception_events import (
@@ -38,6 +40,7 @@ from game.systems.sound import get_sound_manager, update_music_context
 # Assuming these imports are correct relative to game_state.py
 from game.world.game_map import MAX_MEMORY_STRENGTH, GameMap, LightSource
 from game.world.memory import MemoryTraits
+from game.world.surface_runtime import SurfaceChunkRuntime
 from pathfinding.perception_systems import (
     MAX_FLOWS,
     SCENT_RESET_AGE,
@@ -114,6 +117,14 @@ class GameState:
                 "GameState requires a valid player_start_pos tuple (x, y)."
             )
 
+        self.expedition: ExpeditionState | None = None
+        self.expedition_save_file: Path | None = None
+        self.surface_runtime: SurfaceChunkRuntime | None = None
+        self.surface_view_origin = (0, 0)
+        self.surface_view_source: GameState | None = None
+        self.cave_maps: dict[tuple[int, int], GameMap] = {}
+        self.overland_map_backup: GameMap | None = None
+        self.overland_player_pos_backup: Position | None = None
         self.game_map: GameMap = existing_map
         self._map_width: int = existing_map.width
         self._map_height: int = existing_map.height
@@ -325,13 +336,19 @@ class GameState:
 
     def _apply_first_playable_overland_visibility_override(self) -> None:
         """Force fully lit overland presentation for first-playable expedition tests."""
-        self.game_map.visible.fill(True)
-        self.game_map.explored.fill(True)
-        self.game_map.memory_intensity.fill(1.0)
-        self.game_map.memory_strength.fill(MAX_MEMORY_STRENGTH)
-        self.game_map.last_seen_time.fill(self.turn_count)
-        self.game_map.memory_fade_mask.fill(False)
-        self.game_map.prev_visible.fill(True)
+        active = np.ones(self.game_map.tiles.shape, dtype=bool)
+        if (
+            self.surface_runtime is not None
+            and self.surface_runtime.game_map is self.game_map
+        ):
+            active = self.surface_runtime.active_mask()
+        self.game_map.visible[:] = active
+        self.game_map.explored[active] = True
+        self.game_map.memory_intensity[active] = 1.0
+        self.game_map.memory_strength[active] = MAX_MEMORY_STRENGTH
+        self.game_map.last_seen_time[active] = self.turn_count
+        self.game_map.memory_fade_mask[active] = False
+        self.game_map.prev_visible[:] = active
 
     def _build_player_memory_traits(self) -> MemoryTraits:
         """Resolve memory traits from live player-owned entity components."""
@@ -513,7 +530,9 @@ class GameState:
         if self._is_first_playable_overland_survival_override_active():
             self.fov_radius = self.base_fov_radius
             with contextlib.suppress(IndexError, AttributeError):
-                self.light_sources[self.player_light_index].radius = self.base_fov_radius
+                self.light_sources[self.player_light_index].radius = (
+                    self.base_fov_radius
+                )
             return
         if self.player_max_fuel <= 0:
             return
@@ -863,6 +882,37 @@ class GameState:
         # Recalculate FOV so perception and rendering use up-to-date visibility
         self.update_fov()
         self.update_perception_fields(include_player_scent=True)
+
+        runtime = self.surface_runtime
+        if (
+            runtime is not None
+            and runtime.game_map is self.game_map
+            and player_pos is not None
+        ):
+            from game.world.registry_actor_store import EntityRegistryActorStore
+            from game.world.surface_context import SurfaceContext
+            from game.world.surface_population import run_surface_turn
+            from game.world.surface_window import SurfaceWindow
+
+            # Use the same chunk-aligned rectangle on both sides of a page seam.
+            size = runtime.chunk_size
+            x, y = player_pos
+            left = (x // size - runtime.radius) * size
+            top = (y // size - runtime.radius) * size
+            extent = (2 * runtime.radius + 1) * size
+            if (
+                left < 0
+                or top < 0
+                or left + extent > self.game_map.width
+                or top + extent > self.game_map.height
+            ):
+                SurfaceWindow(self, runtime, left, top, extent, extent).step(self)
+            else:
+                run_surface_turn(
+                    EntityRegistryActorStore(self.entity_registry),
+                    SurfaceContext(self.game_map),
+                    self.turn_count,
+                )
 
         self.community_manager.step()
 

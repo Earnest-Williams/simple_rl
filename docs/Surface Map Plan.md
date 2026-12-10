@@ -407,3 +407,10 @@ This plan does not require:
 - Building a continent-scale travel UI.
 - Implementing full ecology, schedules, or economy before basic population.
 - Moving settlement generation out of its current producer role.
+
+
+## First-playable implementation boundary
+
+Crossing a regional edge loads the neighboring surface page. Page coordinates extend in all four directions. The engine materializes new terrain from the world seed and global chunk coordinates, keeps a region-sized local simulation window, and archives departing pages. Within each page, the active chunk radius adapts to turn time. Actor and terrain changes are restored on return. New exterior pages contain seeded terrain, forest patches, roads and either a ruined settlement site or a spring per region. Previously visited pages retain their archived terrain. Exterior population generation remains open.
+
+Keep the checkpoint and its adjacent `.pages` directory together when copying a save. The checkpoint indexes immutable page files by SHA-256. Unchanged pages are reused, and a missing or damaged referenced page produces a load error.

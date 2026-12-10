@@ -995,7 +995,7 @@ class WindowManager(QMainWindow):
         open_diag.triggered.connect(lambda: self.show_diagnostics_dock())
         diag_menu.addAction(open_diag)
         self.menu_bar.addMenu(diag_menu)
-        
+
         # Window menu for Angband-style panels
         window_menu: QMenu = QMenu("Window", self)
         if hasattr(self, 'char_status_dock'):
@@ -1174,6 +1174,23 @@ class WindowManager(QMainWindow):
             0, min(cam_y - render_rows // 2, gs.map_height - render_rows)
         )
 
+        render_state = gs
+        runtime = gs.surface_runtime
+        if runtime is not None and runtime.game_map is gs.game_map:
+            left, top = cam_x - render_cols // 2, cam_y - render_rows // 2
+            if (
+                left < 0
+                or top < 0
+                or left + render_cols > gs.map_width
+                or top + render_rows > gs.map_height
+            ):
+                from game.world.surface_window import SurfaceWindow
+
+                render_state = SurfaceWindow(
+                    gs, runtime, left, top, render_cols, render_rows
+                ).gs
+                viewport_tile_x = viewport_tile_y = 0
+
         # Calculate actual number of tiles to render
         vp_render_tile_w = min(render_cols, gs.map_width - viewport_tile_x)
         vp_render_tile_h = min(render_rows, gs.map_height - viewport_tile_y)
@@ -1224,7 +1241,7 @@ class WindowManager(QMainWindow):
 
         # Render the frame
         try:
-            frame_image = self.main_loop.update_console(gs, viewport_params)
+            frame_image = self.main_loop.update_console(render_state, viewport_params)
         except Exception as render_err:
             log.error(f"Frame render failed: {render_err}", exc_info=True)
             self.label.setText("Render Error")
@@ -1235,6 +1252,7 @@ class WindowManager(QMainWindow):
             self.label.clear()
             return
 
+        self._last_render_state = render_state
         self._last_viewport_params = viewport_params
 
         # Apply overlays
@@ -1286,20 +1304,20 @@ class WindowManager(QMainWindow):
             return
         if not hasattr(self, 'tile_inspector_dock'):
             return
-            
+
         vp = self._last_viewport_params
-        
+
         # Calculate tile coordinate
         tile_w = self.tileset_manager.tile_width
         tile_h = self.tileset_manager.tile_height
-        
+
         # Pos is relative to the label
         # The image drawn is vp.viewport_width * tile_w x vp.viewport_height * tile_h
         px, py = pos.x(), pos.y()
         tx = vp.viewport_x + (px // tile_w)
         ty = vp.viewport_y + (py // tile_h)
-        
-        self.tile_inspector_dock.update_tile_info(self.main_loop.game_state, tx, ty)
+
+        self.tile_inspector_dock.update_tile_info(self._last_render_state, tx, ty)
 
     def keyPressEvent(self, event: QKeyEvent) -> None:  # noqa: N802
         try:

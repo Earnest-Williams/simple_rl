@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any, Final, NamedTuple
 
 import numpy as np
+import polars as pl
 import structlog
 import yaml
 
@@ -203,6 +204,7 @@ class GameMap:
         self.light_sources: list[LightSource] = []
         self._scene_geometry_version: int = 0
         # Vertical transitions like stairs or shafts
+        self.ground_items: pl.DataFrame | None = None
         self.vertical_transitions: list[dict[str, int | str]] = []
         # Optional runtime sidecar attached by overland conversion.
         self.overland_metadata: Any | None = None

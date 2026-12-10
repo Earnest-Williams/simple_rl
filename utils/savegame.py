@@ -5,6 +5,7 @@ import datetime
 import gzip
 import io
 import itertools
+import os
 import sys
 from pathlib import Path
 from typing import Any, TypeAlias
@@ -176,8 +177,17 @@ def save_game_state(
     # Atomic write: write to temp file then rename
     temp = dest.with_suffix(dest.suffix + ".tmp")
     try:
-        temp.write_bytes(orjson.dumps(payload))
+        with temp.open("wb") as handle:
+            handle.write(orjson.dumps(payload))
+            handle.flush()
+            os.fsync(handle.fileno())
         temp.replace(dest)
+        if os.name == "posix":
+            fd = os.open(dest.parent, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                os.fsync(fd)
+            finally:
+                os.close(fd)
     except Exception:
         # Clean up temp file if write/rename fails
         if temp.exists():

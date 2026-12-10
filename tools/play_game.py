@@ -52,6 +52,7 @@ from game.world.game_map import (  # noqa: E402
     TILE_TYPES,
     GameMap,
 )
+from game.world.surface_chunks import DEFAULT_CHUNK_SIZE  # noqa: E402
 from utils.shaped_map import shaped_dataframe_to_game_map  # noqa: E402
 
 SPAWN_MIN_ROOM_SIZE = 20
@@ -373,6 +374,7 @@ def print_viewport(gs: GameState, radius_x: int = 12, radius_y: int = 8) -> None
     px: int
     py: int
     px, py = player_pos
+    player_x, player_y = px, py
     y0: int = max(0, py - radius_y)
     y1: int = min(gm.height, py + radius_y + 1)
     x0: int = max(0, px - radius_x)
@@ -381,12 +383,51 @@ def print_viewport(gs: GameState, radius_x: int = 12, radius_y: int = 8) -> None
     route_point_set = set(route_points)
     route_target = route_points[-1] if route_points else None
 
+    runtime = gs.surface_runtime
+    if (
+        runtime is not None
+        and runtime.game_map is gm
+        and (
+            px - radius_x < 0
+            or py - radius_y < 0
+            or px + radius_x >= gm.width
+            or py + radius_y >= gm.height
+        )
+    ):
+        from game.world.surface_window import SurfaceWindow
+
+        ox, oy = px - radius_x, py - radius_y
+        projected = SurfaceWindow(
+            gs, runtime, ox, oy, 2 * radius_x + 1, 2 * radius_y + 1
+        )
+        gm = projected.gs.game_map
+        actor_glyphs = {
+            (p.x, p.y): chr(
+                int(projected.gs.entity_registry.get_entity_component(i, "glyph"))
+            )
+            for i in projected.store.active_actor_ids()
+            if (p := projected.gs.entity_registry.get_position(i)) is not None
+        }
+        px, py = radius_x, radius_y
+        x0, y0, x1, y1 = 0, 0, gm.width, gm.height
+        route_point_set = {(rx - ox, ry - oy) for rx, ry in route_point_set}
+        if route_target:
+            route_target = route_target[0] - ox, route_target[1] - oy
+    else:
+        actor_glyphs = {}
+
     rows: list[str] = []
     for y in range(y0, y1):
         line: list[str] = []
         for x in range(x0, x1):
             if x == px and y == py:
                 line.append("@")
+                continue
+            if actor_glyphs and not gm.visible[y, x]:
+                line.append(" ")
+                continue
+            if (x, y) in actor_glyphs:
+                line.append(actor_glyphs[x, y])
                 continue
             if (x, y) in route_point_set:
                 if route_target is not None and (x, y) == route_target:
@@ -415,7 +456,9 @@ def print_viewport(gs: GameState, radius_x: int = 12, radius_y: int = 8) -> None
         print("--- Messages ---")
         for msg, _ in gs.message_log[-5:]:
             print(msg)
-    print(f"Player: ({px},{py})  Map size: {gm.width}x{gm.height}")
+    print(
+        f"Player: ({player_x},{player_y})  Map size: {gs.game_map.width}x{gs.game_map.height}"
+    )
 
 
 def create_gamestate_from_arrow(
@@ -457,7 +500,11 @@ def create_gamestate_from_arrow(
 
 
 def create_gamestate_from_overland(
-    seed: int, width: int = 128, height: int = 96, first_playable: bool = False
+    seed: int,
+    width: int = 128,
+    height: int = 96,
+    first_playable: bool = False,
+    chunk_size: int = DEFAULT_CHUNK_SIZE,
 ) -> GameState:
     from game.expedition.state import ExpeditionState
     from game.world.start_overland import load_starting_overland_game_map
@@ -484,7 +531,11 @@ def create_gamestate_from_overland(
         enable_ai=False,
     )
     if first_playable:
+        from game.world.surface_runtime import SurfaceChunkRuntime
+
         gs.expedition = ExpeditionState()
+        gs.surface_runtime = SurfaceChunkRuntime(game_map, chunk_size=chunk_size)
+        gs.surface_runtime.initialize(gs)
         gs.first_playable_lights_on = True
         gs.first_playable_survival_disabled = True
         gs.update_fov()
@@ -497,12 +548,24 @@ class DummyWindow:
 
 
 def run_cli_mode(
-    arrow_path: Path | None, seed: int, first_playable: bool = False
+    arrow_path: Path | None,
+    seed: int,
+    first_playable: bool = False,
+    save_file: Path | None = None,
+    chunk_size: int = DEFAULT_CHUNK_SIZE,
 ) -> None:
     if arrow_path:
         gs = create_gamestate_from_arrow(arrow_path, seed)
     else:
-        gs = create_gamestate_from_overland(seed, first_playable=first_playable)
+        gs = create_gamestate_from_overland(
+            seed, first_playable=first_playable, chunk_size=chunk_size
+        )
+
+    gs.expedition_save_file = save_file
+    if save_file is not None and save_file.exists():
+        from game.world.session_save import restore_expedition
+
+        restore_expedition(gs, save_file)
 
     ml: MainLoop = MainLoop(
         game_state=gs,
@@ -583,6 +646,11 @@ def run_cli_mode(
         else:
             print("Unknown command. Use w/a/s/d to move, q to quit.")
 
+    if save_file is not None:
+        from game.world.session_save import save_expedition
+
+        save_expedition(gs, save_file)
+
 
 def _load_gui_dependencies() -> (
     tuple[type[WindowManagerProtocol], type[ApplicationProtocol]] | None
@@ -603,7 +671,11 @@ def _load_gui_dependencies() -> (
 
 
 def run_gui_mode(
-    arrow_path: Path | None, seed: int, first_playable: bool = False
+    arrow_path: Path | None,
+    seed: int,
+    first_playable: bool = False,
+    save_file: Path | None = None,
+    chunk_size: int = DEFAULT_CHUNK_SIZE,
 ) -> None:
     deps: tuple[type[WindowManagerProtocol], type[ApplicationProtocol]] | None = (
         _load_gui_dependencies()
@@ -612,7 +684,13 @@ def run_gui_mode(
         print(
             "GUI mode requires PySide6 and engine.window_manager. Falling back to CLI."
         )
-        run_cli_mode(arrow_path, seed, first_playable=first_playable)
+        run_cli_mode(
+            arrow_path,
+            seed,
+            first_playable=first_playable,
+            save_file=save_file,
+            chunk_size=chunk_size,
+        )
         return
 
     window_manager_cls: type[WindowManagerProtocol]
@@ -622,7 +700,14 @@ def run_gui_mode(
     if arrow_path:
         gs = create_gamestate_from_arrow(arrow_path, seed)
     else:
-        gs = create_gamestate_from_overland(seed, first_playable=first_playable)
+        gs = create_gamestate_from_overland(
+            seed, first_playable=first_playable, chunk_size=chunk_size
+        )
+    gs.expedition_save_file = save_file
+    if save_file is not None and save_file.exists():
+        from game.world.session_save import restore_expedition
+
+        restore_expedition(gs, save_file)
 
     app: ApplicationProtocol = application_cls([])
 
@@ -771,6 +856,10 @@ def run_gui_mode(
 
     wm.show()
     app.exec_()
+    if save_file is not None:
+        from game.world.session_save import save_expedition
+
+        save_expedition(gs, save_file)
 
 
 def main() -> None:
@@ -789,7 +878,22 @@ def main() -> None:
         action="store_true",
         help="Launch the first playable expedition loop",
     )
+    parser.add_argument(
+        "--save-file",
+        type=Path,
+        help="Resume and checkpoint a first-playable expedition",
+    )
+    parser.add_argument(
+        "--chunk-size",
+        type=int,
+        default=DEFAULT_CHUNK_SIZE,
+        help="Surface chunk size in tiles",
+    )
     args = parser.parse_args()
+    if args.chunk_size <= 0:
+        parser.error("--chunk-size must be positive")
+    if args.save_file is not None and not args.first_playable:
+        parser.error("--save-file requires --first-playable")
 
     arrow_path: Path | None = args.arrow
 
@@ -815,10 +919,17 @@ def main() -> None:
         raise ValueError(f"Unsupported mode: {mode_value}")
     mode: Literal["cli", "gui"] = mode_value
 
-    if mode == "cli":
-        run_cli_mode(arrow_path, seed, first_playable=args.first_playable)
+    launcher = run_cli_mode if mode == "cli" else run_gui_mode
+    if args.save_file is None and args.chunk_size == DEFAULT_CHUNK_SIZE:
+        launcher(arrow_path, seed, first_playable=args.first_playable)
     else:
-        run_gui_mode(arrow_path, seed, first_playable=args.first_playable)
+        launcher(
+            arrow_path,
+            seed,
+            first_playable=args.first_playable,
+            save_file=args.save_file,
+            chunk_size=args.chunk_size,
+        )
 
 
 if __name__ == "__main__":
